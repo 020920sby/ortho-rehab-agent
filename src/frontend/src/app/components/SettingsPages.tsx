@@ -45,7 +45,7 @@ export function NotificationSettings({ onBack }: { onBack: () => void }) {
       const updated = { ...settings, [key]: !settings[key] };
       setSettings(updated);
       saveSettings(updated);
-      toast.success('设置已保存');
+      toast.success('偏好已保存到本机，尚未接入消息推送');
     }
   };
 
@@ -59,7 +59,7 @@ export function NotificationSettings({ onBack }: { onBack: () => void }) {
   return (
     <div className="min-h-screen bg-gray-50 pb-24">
       <div className="bg-white px-4 py-4 flex items-center gap-3 shadow-sm sticky top-0 z-10">
-        <button onClick={onBack} className="min-h-[44px] min-w-[44px] flex items-center justify-center">
+        <button aria-label="返回上一页" onClick={onBack} className="min-h-[44px] min-w-[44px] flex items-center justify-center">
           <ChevronLeft className="w-6 h-6 text-gray-600" />
         </button>
         <h1 className="font-semibold text-lg">通知设置</h1>
@@ -69,7 +69,7 @@ export function NotificationSettings({ onBack }: { onBack: () => void }) {
         {/* Reminder time */}
         <div className="bg-white rounded-2xl p-5 shadow-sm">
           <div className="flex items-center gap-3 mb-3">
-            <Bell className="w-5 h-5 text-[#2A79E6]" />
+            <Bell className="w-5 h-5 text-[color:var(--green)]" />
             <div className="flex-1">
               <div className="font-medium text-sm">提醒时间</div>
               <div className="text-xs text-gray-500">每日统一提醒时间</div>
@@ -95,7 +95,7 @@ export function NotificationSettings({ onBack }: { onBack: () => void }) {
                 i < items.length - 1 ? 'border-b border-gray-100' : ''
               }`}>
               <div className="w-10 h-10 bg-blue-50 rounded-full flex items-center justify-center">
-                <item.icon className="w-5 h-5 text-[#2A79E6]" />
+                <item.icon className="w-5 h-5 text-[color:var(--green)]" />
               </div>
               <div className="flex-1">
                 <div className="font-medium text-sm">{item.title}</div>
@@ -103,7 +103,7 @@ export function NotificationSettings({ onBack }: { onBack: () => void }) {
               </div>
               <button onClick={() => toggle(item.key)}
                 className={`w-12 h-6 rounded-full transition-colors ${
-                  settings[item.key] ? 'bg-[#48C774]' : 'bg-gray-300'
+                  settings[item.key] ? 'bg-[#207454]' : 'bg-gray-300'
                 }`}>
                 <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform ${
                   settings[item.key] ? 'translate-x-6' : 'translate-x-0.5'
@@ -115,7 +115,7 @@ export function NotificationSettings({ onBack }: { onBack: () => void }) {
 
         <div className="bg-blue-50 rounded-xl p-4">
           <p className="text-xs text-gray-600">
-            💡 提示：本应用为本地 Demo，通知功能需浏览器支持。实际推送通知需配合手机 App 或 Service Worker 实现。
+            仅在本机保存偏好，当前版本不会发送提醒。
           </p>
         </div>
       </div>
@@ -132,7 +132,7 @@ export function PrivacySecurity({ onBack }: { onBack: () => void }) {
   return (
     <div className="min-h-screen bg-gray-50 pb-24">
       <div className="bg-white px-4 py-4 flex items-center gap-3 shadow-sm sticky top-0 z-10">
-        <button onClick={onBack} className="min-h-[44px] min-w-[44px] flex items-center justify-center">
+        <button aria-label="返回上一页" onClick={onBack} className="min-h-[44px] min-w-[44px] flex items-center justify-center">
           <ChevronLeft className="w-6 h-6 text-gray-600" />
         </button>
         <h1 className="font-semibold text-lg">隐私与安全</h1>
@@ -142,7 +142,7 @@ export function PrivacySecurity({ onBack }: { onBack: () => void }) {
         <div className="bg-white rounded-2xl p-5 shadow-sm">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 bg-green-50 rounded-full flex items-center justify-center">
-              <Shield className="w-5 h-5 text-[#48C774]" />
+              <Shield className="w-5 h-5 text-[#207454]" />
             </div>
             <div>
               <div className="font-semibold text-sm">数据安全</div>
@@ -153,15 +153,15 @@ export function PrivacySecurity({ onBack }: { onBack: () => void }) {
             <div className="flex items-start gap-2">
               <Database className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
               <div>
-                <p className="font-medium">本地存储</p>
-                <p className="text-xs text-gray-500 mt-0.5">所有患者数据、病历、打卡记录均存储在本地 SQLite 数据库中，不会上传至云端</p>
+                <p className="font-medium">档案存储</p>
+                <p className="text-xs text-gray-500 mt-0.5">档案和打卡记录保存在后端 SQLite 数据库。演示时仅使用模拟资料。</p>
               </div>
             </div>
             <div className="flex items-start gap-2">
               <Eye className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
               <div>
                 <p className="font-medium">AI 对话隐私</p>
-                <p className="text-xs text-gray-500 mt-0.5">AI 康复助手通过 Baichuan API 进行推理，对话内容会发送至 AI 服务商。请勿在对话中透露身份证号、银行卡等敏感个人信息</p>
+                <p className="text-xs text-gray-500 mt-0.5">打卡、病历解析、检索、计划生成和对话可能向配置的模型服务发送内容。请勿在对话中透露身份证号、银行卡等敏感个人信息</p>
               </div>
             </div>
             <div className="flex items-start gap-2">
@@ -197,7 +197,7 @@ export function AboutHelp({ onBack }: { onBack: () => void }) {
   return (
     <div className="min-h-screen bg-gray-50 pb-24">
       <div className="bg-white px-4 py-4 flex items-center gap-3 shadow-sm sticky top-0 z-10">
-        <button onClick={onBack} className="min-h-[44px] min-w-[44px] flex items-center justify-center">
+        <button aria-label="返回上一页" onClick={onBack} className="min-h-[44px] min-w-[44px] flex items-center justify-center">
           <ChevronLeft className="w-6 h-6 text-gray-600" />
         </button>
         <h1 className="font-semibold text-lg">关于与帮助</h1>
@@ -206,12 +206,12 @@ export function AboutHelp({ onBack }: { onBack: () => void }) {
       <div className="px-4 pt-6 space-y-4">
         {/* Product Info */}
         <div className="bg-white rounded-2xl p-5 shadow-sm text-center">
-          <div className="w-16 h-16 bg-gradient-to-br from-[#2A79E6] to-[#4A90FF] rounded-2xl flex items-center justify-center mx-auto mb-3">
+          <div className="w-16 h-16 bg-gradient-to-br from-[var(--green)] to-[#227d70] rounded-2xl flex items-center justify-center mx-auto mb-3">
             <Activity className="w-8 h-8 text-white" />
           </div>
           <h2 className="font-bold text-lg mb-1">骨科康复助手</h2>
           <p className="text-sm text-gray-500 mb-2">AI 驱动的个性化术后康复管理</p>
-          <div className="inline-block bg-blue-50 text-[#2A79E6] text-xs px-3 py-1 rounded-full font-medium">
+          <div className="inline-block bg-blue-50 text-[color:var(--green)] text-xs px-3 py-1 rounded-full font-medium">
             v1.0.0 Demo
           </div>
         </div>
@@ -221,28 +221,28 @@ export function AboutHelp({ onBack }: { onBack: () => void }) {
           <h3 className="font-semibold text-sm mb-4">主要功能</h3>
           <div className="space-y-3 text-sm text-gray-600">
             <div className="flex items-start gap-2">
-              <Activity className="w-4 h-4 text-[#2A79E6] mt-0.5 flex-shrink-0" />
+              <Activity className="w-4 h-4 text-[color:var(--green)] mt-0.5 flex-shrink-0" />
               <div>
                 <p className="font-medium">个性化康复计划</p>
                 <p className="text-xs text-gray-500 mt-0.5">基于手术类型、术后天数自动生成每日康复方案</p>
               </div>
             </div>
             <div className="flex items-start gap-2">
-              <Smartphone className="w-4 h-4 text-[#2A79E6] mt-0.5 flex-shrink-0" />
+              <Smartphone className="w-4 h-4 text-[color:var(--green)] mt-0.5 flex-shrink-0" />
               <div>
                 <p className="font-medium">每日打卡跟踪</p>
                 <p className="text-xs text-gray-500 mt-0.5">记录疼痛、活动度、行走能力，追踪康复进度</p>
               </div>
             </div>
             <div className="flex items-start gap-2">
-              <Info className="w-4 h-4 text-[#2A79E6] mt-0.5 flex-shrink-0" />
+              <Info className="w-4 h-4 text-[color:var(--green)] mt-0.5 flex-shrink-0" />
               <div>
                 <p className="font-medium">AI 康复管家</p>
                 <p className="text-xs text-gray-500 mt-0.5">7×24小时AI助手，解答康复疑问，识别风险信号</p>
               </div>
             </div>
             <div className="flex items-start gap-2">
-              <Database className="w-4 h-4 text-[#2A79E6] mt-0.5 flex-shrink-0" />
+              <Database className="w-4 h-4 text-[color:var(--green)] mt-0.5 flex-shrink-0" />
               <div>
                 <p className="font-medium">OCR病历解析</p>
                 <p className="text-xs text-gray-500 mt-0.5">上传出院小结/手术记录，AI自动提取关键信息</p>
@@ -265,7 +265,7 @@ export function AboutHelp({ onBack }: { onBack: () => void }) {
             </div>
             <div className="bg-gray-50 rounded-xl p-3">
               <p className="font-medium text-xs mb-1">📅 复诊计划如何生成？</p>
-              <p className="text-xs text-gray-500">进入「复诊计划」页面，点击「AI 生成」即可根据手术类型自动创建标准复诊方案</p>
+              <p className="text-xs text-gray-500">进入「复诊计划」页面，点击「模板生成」即可根据手术类型自动创建示例复诊日程</p>
             </div>
             <div className="bg-gray-50 rounded-xl p-3">
               <p className="font-medium text-xs mb-1">🆘 遇到紧急情况？</p>

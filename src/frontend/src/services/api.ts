@@ -27,10 +27,17 @@ function formatError(err: unknown): string {
   if (axios.isAxiosError(err)) {
     if (err.code === 'ECONNABORTED') return '请求超时，请检查网络后重试';
     if (err.response?.status === 429) return '请求过于频繁，请稍后重试';
+    if (err.response?.status === 422) {
+      const reason = err.response.data.detail?.[0]?.msg;
+      return reason?.includes('请核对') || reason?.includes('活动度') ? reason.replace('Value error, ', '') : '请核对填写内容';
+    }
     if (err.response?.status === 500) return '服务器异常，请稍后重试';
     if (err.response?.status === 404) return '数据未找到';
     if (!err.response) return '网络连接失败，请检查网络';
-    return (err.response?.data as Record<string, unknown>)?.error as string || `请求失败 (${err.response?.status})`;
+    const detail = err.response.data?.error ?? err.response.data?.detail;
+    if (typeof detail === 'string') return detail;
+    if (typeof detail?.reason === 'string') return detail.reason;
+    return `请求失败 (${err.response.status})`;
   }
   return String(err);
 }
@@ -58,6 +65,7 @@ export interface Exercise {
   keyPoints: string;
   warning: string;
   completed: boolean;
+  exercise_key?: string;
 }
 
 export interface DailyPlan {
@@ -92,11 +100,23 @@ export interface Monitoring {
   frequency: string;
 }
 
+export type RiskLevel = 'normal' | 'attention' | 'warning' | 'emergency';
+export type AssessmentStatus = 'not_evaluated' | 'completed' | 'failed';
+
 export interface SafetyResult {
-  safety_level: 'normal' | 'attention' | 'warning' | 'emergency';
-  reasoning: string;
-  recommendation: string;
+  safety_status: AssessmentStatus;
+  safety_level: RiskLevel | null;
+  safety_reasoning: string;
+  safety_recommendation: string;
   requires_doctor_review: boolean;
+}
+
+export interface TodaySafety extends SafetyResult {
+  assessed_at: string;
+  plan_execution_status: string;
+  review_task_id: number | null;
+  execution_reason: string;
+  patient_id: string;
 }
 
 export interface FollowupReport {
@@ -112,10 +132,15 @@ export interface FollowupReport {
 export interface RehabResponse {
   patient_id: string;
   daily_plan: DailyPlan;
-  safety_level: string;
+  safety_status: AssessmentStatus;
+  safety_level: RiskLevel | null;
   safety_reasoning: string;
   safety_recommendation: string;
+  requires_doctor_review: boolean;
   followup_report: FollowupReport;
+  human_review_status: string;
+  doctor_notification_status: string;
+  doctor_notification_detail: string;
 }
 
 export interface CheckInData {
@@ -124,18 +149,78 @@ export interface CheckInData {
   rom: string;
   walking_ability: string;
   symptoms: string[];
+  symptom_answers: Record<string, boolean>;
   daily_feedback: string;
+}
+
+export interface CheckInResult {
+  status: string;
+  checkin_date: string;
+  plan_refresh_needed: boolean;
+  message: string;
+  safety_status: AssessmentStatus;
+  safety_level: RiskLevel | null;
+  safety_reasoning: string;
+  safety_recommendation: string;
+  requires_doctor_review: boolean;
+  plan_status: 'missing' | 'stale' | 'current';
+  plan_stale_reason: string;
+  plan_execution_status: string;
+  execution_reason: string;
+  review_task_id: number | null;
+  safety_assessment_id: number | null;
+  assessed_at: string;
+  input_version: string;
+  safety_source: string;
+}
+
+export interface PlanRefreshResult {
+  patient_id: string;
+  daily_plan: DailyPlan;
+  recovery_phase: string;
+  safety_status: AssessmentStatus;
+  safety_level: RiskLevel | null;
+  safety_reasoning: string;
+  safety_recommendation: string;
+  requires_doctor_review: boolean;
+  plan_status: 'missing' | 'stale' | 'current';
+  plan_stale_reason: string;
+  plan_execution_status: string;
+  execution_reason: string;
+  review_task_id: number | null;
+  safety_assessment_id: number | null;
+  assessed_at: string;
+  input_version: string;
+  safety_source: string;
+}
+
+export interface MedicationItem {
+  drug_name: string;
+  dosage: string;
+  frequency: string;
+  notes: string;
+  source_order_id: number;
+  confirmed: boolean;
+}
+
+export interface MedicationList {
+  patient_id: string;
+  source: 'confirmed_order' | 'none';
+  confirmed: boolean;
+  medications: MedicationItem[];
+  logs: Array<Record<string, unknown>>;
+  message: string;
 }
 
 export interface ProgressData {
   pain_trend: { day: string; value: number }[];
-  rom_trend: { week: string; value: number; target: number }[];
+  rom_trend: { week: string; value: number | null; raw_rom: string }[];
   milestones: { id: number; title: string; completed: boolean }[];
   daily_records: {
     date: string;
-    pain: number;
-    rom: number;
-    training_complete: boolean;
+    pain: number | null;
+    rom: number | null;
+    training_complete: boolean | null;
   }[];
 }
 
@@ -156,8 +241,10 @@ export interface PatientListItem {
 }
 
 export async function getPatient(patientId: string): Promise<PatientInfo> {
-  const { data } = await api.get(`/patient/${patientId}`);
-  return data;
+  return dedupe(`patient:${patientId}`, async () => {
+    const { data } = await api.get(`/patient/${patientId}`);
+    return data;
+  });
 }
 
 export async function getPatientHistory(patientId: string) {
@@ -177,8 +264,18 @@ export async function generateRehabPlan(patientData: Record<string, unknown>) {
   return data;
 }
 
-export async function refreshPlan(patientId: string) {
+export async function refreshPlan(patientId: string): Promise<PlanRefreshResult> {
   const { data } = await api.post('/plan/refresh', { patient_id: patientId });
+  return data;
+}
+
+export async function getTodayCheckIn(patientId: string): Promise<(Omit<CheckInData, "symptom_answers"> & { structured_symptoms: Record<string, boolean | number> }) | null> {
+  const { data } = await api.get(`/patient/${patientId}/checkin/today`);
+  return data.checkin;
+}
+
+export async function getTodaySafety(patientId: string): Promise<TodaySafety> {
+  const { data } = await api.get(`/patient/${patientId}/safety/today`);
   return data;
 }
 
@@ -198,6 +295,7 @@ export async function chat(messages: ChatMessage[], patientId?: string): Promise
 }
 
 export interface ChatHistoryMessage {
+  created_at?: string;
   id: number;
   role: 'user' | 'assistant';
   content: string;
@@ -210,21 +308,39 @@ export async function getChatHistory(patientId: string): Promise<ChatHistoryMess
 
 // ── Exercises ──────────────────────────────────────────
 
-export async function getExercises(patientId: string): Promise<Exercise[]> {
-  const { data } = await api.get(`/patient/${patientId}/exercises`);
-  return data.exercises;
+export interface ExerciseListResponse {
+  patient_id: string;
+  blocked: boolean;
+  execution_status: string;
+  reason: string;
+  plan_id: number | null;
+  plan_version: number | null;
+  plan_status: string;
+  safety_level: RiskLevel | null;
+  review_task_id: number | null;
+  exercises: Exercise[];
 }
 
-export async function completeExercise(patientId: string, exerciseId: string) {
+export async function getExercises(patientId: string): Promise<ExerciseListResponse> {
+  const { data } = await api.get(`/patient/${patientId}/exercises`);
+  return data;
+}
+
+export async function completeExercise(
+  patientId: string,
+  exerciseId: string,
+  plan: { plan_id?: number | null; plan_version?: number | null; exercise_key?: string } = {}
+) {
   const { data } = await api.post(`/patient/${patientId}/exercises/complete`, {
     exercise_id: exerciseId,
+    ...plan,
   });
   return data;
 }
 
 // ── Check-In ───────────────────────────────────────────
 
-export async function submitCheckIn(checkInData: CheckInData) {
+export async function submitCheckIn(checkInData: CheckInData): Promise<CheckInResult> {
   const key = `checkin:${checkInData.patient_id}`;
   return dedupe(key, async () => {
     const { data } = await api.post('/checkin', checkInData);
@@ -270,6 +386,9 @@ export async function logExercise(patientId: string, payload: {
   exercise_name?: string;
   completed: boolean;
   skipped_reason?: string;
+  plan_id?: number | null;
+  plan_version?: number | null;
+  exercise_key?: string;
 }) {
   const { data } = await api.post(`/rehab/${patientId}/exercise-log`, payload);
   return data;
@@ -293,6 +412,10 @@ export interface OrderRecord {
   filename: string;
   raw_text_preview: string;
   source_type: string;
+  confirmed: boolean;
+  confirmation_status: 'confirmed' | 'unconfirmed';
+  confirmed_at?: string | null;
+  confirmed_by?: string;
   created_at: string;
 }
 
@@ -307,6 +430,18 @@ export async function getOrderRecords(patientId: string): Promise<OrderRecord[]>
 
 export async function getOrderDetail(patientId: string, orderId: number): Promise<OrderDetail> {
   const { data } = await api.get(`/patient/${patientId}/orders/${orderId}`);
+  return data;
+}
+
+export async function confirmOrder(patientId: string, orderId: number, reviewer = '') {
+  const { data } = await api.post(`/patient/${patientId}/orders/${orderId}/confirm`, {
+    reviewer,
+  });
+  return data;
+}
+
+export async function getMedications(patientId: string): Promise<MedicationList> {
+  const { data } = await api.get(`/patient/${patientId}/medications`);
   return data;
 }
 

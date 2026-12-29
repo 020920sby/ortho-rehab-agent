@@ -1,181 +1,154 @@
-{/* 2026-06-01 修复：打卡与计划生成解耦，打卡仅记录数据 */}
-import { useState } from 'react';
-import { Slider } from './ui/slider';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
-import { Textarea } from './ui/textarea';
-import { ArrowLeft, Loader2, CheckCircle, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Check, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { usePatient } from '../App';
-import { submitCheckIn, refreshPlan } from '../../services/api';
+import {
+  submitCheckIn, refreshPlan, getTodayCheckIn, formatError,
+  CheckInResult, PlanRefreshResult,
+} from '../../services/api';
+import { SafetyNotice, canRefresh } from './SafetyNotice';
 
-interface CheckInProps {
-  onBack: () => void;
-}
+const symptoms = {
+  小腿肿胀: 'calf_swelling', 小腿疼痛: 'calf_pain', 切口发红: 'wound_redness', 发热: 'fever',
+  关节弹响: 'sudden_pop', 无法承重: 'unable_to_bear_weight', 突然发作: 'acute_onset', 快速肿胀: 'rapid_swelling',
+  其他: 'other',
+};
+const options = [['yes', '有'], ['no', '无'], ['unknown', '不确定']] as const;
+type Answers = Record<string, 'yes' | 'no' | 'unknown'>;
 
-export function CheckIn({ onBack }: CheckInProps) {
+export function CheckIn({ onBack }: { onBack: () => void }) {
   const { patientId } = usePatient();
-  const [painLevel, setPainLevel] = useState([4]);
-  const [walkingAbility, setWalkingAbility] = useState('single-crutch');
-  const [romInput, setRomInput] = useState('膝关节屈曲95度，伸展0度');
-  const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([]);
+  const [pain, setPain] = useState<number | null>(null);
+  const [walking, setWalking] = useState('');
+  const [rom, setRom] = useState('');
+  const [answers, setAnswers] = useState<Answers>({});
   const [feedback, setFeedback] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [state, setState] = useState<'loading' | 'error' | 'editing' | 'new'>('loading');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<CheckInResult | PlanRefreshResult | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
 
-  const symptoms = ['小腿肿胀', '切口发红', '发热', '小腿疼痛', '关节弹响', '无法承重', '其他'];
-  const painEmojis = ['😊', '🙂', '😐', '😟', '😣', '😖', '😫', '😰', '😢', '😭', '😱'];
-  const painLabels = ['无痛', '轻度', '中度', '重度', '剧痛'];
-
-  const toggleSymptom = (symptom: string) => {
-    setSelectedSymptoms((prev) =>
-      prev.includes(symptom) ? prev.filter((s) => s !== symptom) : [...prev, symptom]
-    );
-  };
-
-  const getPainLabel = (value: number) => {
-    if (value === 0) return painLabels[0];
-    if (value <= 3) return painLabels[1];
-    if (value <= 5) return painLabels[2];
-    if (value <= 7) return painLabels[3];
-    return painLabels[4];
-  };
-
-  const handleSubmit = async () => {
-    try {
-      setSubmitting(true);
-      const result = await submitCheckIn({
-        patient_id: patientId,
-        pain_score: painLevel[0],
-        rom: romInput,
-        walking_ability: walkingAbility,
-        symptoms: selectedSymptoms,
-        daily_feedback: feedback,
-      });
-      setSubmitted(true);
-      if (result.message) {
-        toast.success(result.message);
-      } else {
-        toast.success('打卡成功！');
+  useEffect(() => {
+    let active = true;
+    getTodayCheckIn(patientId).then(entry => {
+      if (!active) return;
+      setState(entry ? 'editing' : 'new');
+      if (!entry) return;
+      setPain(entry.pain_score);
+      setRom(entry.rom);
+      setWalking(entry.walking_ability);
+      setFeedback(entry.daily_feedback);
+      const previous: Answers = {};
+      for (const [name, field] of Object.entries(symptoms)) {
+        const value = entry.structured_symptoms?.[field];
+        previous[name] = value === true || entry.symptoms.includes(name) ? 'yes' : value === false ? 'no' : 'unknown';
       }
-    } catch {
-      toast.error('提交失败，请稍后重试');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+      setAnswers(previous);
+    }).catch(() => { if (active) setState('error'); });
+    return () => { active = false; };
+  }, [patientId]);
 
-  const handleRefreshPlan = async () => {
+  async function submit() {
+    if (busy || pain === null) return;
+    const explicit = Object.entries(answers).filter(([, value]) => value !== 'unknown');
+    setBusy(true);
     try {
-      setRefreshing(true);
-      await refreshPlan(patientId);
-      toast.success('康复计划已更新！返回总览查看最新方案');
-    } catch {
-      toast.error('计划刷新失败，请稍后重试');
+      const saved = await submitCheckIn({
+        patient_id: patientId, pain_score: pain, walking_ability: walking, rom, daily_feedback: feedback,
+        symptoms: explicit.filter(([, value]) => value === 'yes').map(([name]) => name),
+        symptom_answers: Object.fromEntries(explicit.map(([name, value]) => [name, value === 'yes'])),
+      });
+      setResult(saved);
+    } catch (err) {
+      toast.error(formatError(err));
     } finally {
-      setRefreshing(false);
+      setBusy(false);
     }
-  };
-
-  if (submitted) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center px-6">
-        <CheckCircle className="w-16 h-16 text-[#48C774] mb-4" />
-        <h2 className="text-xl font-semibold mb-2">打卡成功！</h2>
-        <p className="text-sm text-gray-600 mb-6 text-center">
-          数据已记录。如需更新个性化康复方案，请点击下方按钮。
-        </p>
-        <div className="w-full space-y-3">
-          <Button onClick={handleRefreshPlan} disabled={refreshing}
-            className="w-full bg-[#2A79E6] hover:bg-[#2267c7] h-12">
-            {refreshing ? (
-              <span className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />AI生成中...</span>
-            ) : (
-              <span className="flex items-center gap-2"><RefreshCw className="w-4 h-4" />更新今日康复计划</span>
-            )}
-          </Button>
-          <Button onClick={onBack} variant="outline" className="w-full h-12">
-            返回总览
-          </Button>
-        </div>
-      </div>
-    );
   }
 
-  return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="bg-white px-4 py-6 shadow-sm sticky top-0 z-10">
-        <button onClick={onBack} className="flex items-center gap-2 mb-3 text-gray-600 hover:text-gray-900 min-h-[44px]">
-          <ArrowLeft className="w-5 h-5" /><span>返回</span>
-        </button>
-        <h1 className="font-semibold text-xl mb-1">每日康复打卡</h1>
-        <p className="text-sm text-gray-600">记录今日恢复情况，AI将为你自动调整康复计划</p>
-      </div>
+  async function updatePlan() {
+    setBusy(true);
+    try {
+      setResult(await refreshPlan(patientId));
+    } catch {
+      setRefreshFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
 
-      <div className="px-4 pt-6 pb-24 space-y-6">
-        <div className="bg-white rounded-2xl p-5 shadow-sm">
-          <h3 className="font-semibold mb-4">今天的疼痛程度</h3>
-          <div className="flex justify-center mb-4"><div className="text-6xl">{painEmojis[painLevel[0]]}</div></div>
-          <Slider value={painLevel} onValueChange={setPainLevel} max={10} step={1} className="mb-4" />
-          <div className="flex justify-between items-center">
-            <span className="text-3xl font-bold text-[#2A79E6]">{painLevel[0]}</span>
-            <span className="text-lg text-gray-600">{getPainLabel(painLevel[0])}</span>
-          </div>
-          <div className="flex justify-between mt-2 text-xs text-gray-400">
-            <span>0 无痛</span><span>10 剧痛</span>
-          </div>
-        </div>
+  if (result) {
+    return <div className="result panel">
+      <div className="recorded"><Check size={18}/>今日记录已保存</div>
+      {refreshFailed ? <div role="alert" className="notice warn">未能确认计划更新结果。请返回总览核对评估状态，暂停执行旧计划。</div>
+        : <SafetyNotice safety={result} />}
+      {result.plan_status === 'stale' && <p>此前计划已失效，请勿继续执行。</p>}
+      {!refreshFailed && 'daily_plan' in result && canRefresh(result) && <p>计划已更新，可在今日总览中查看。</p>}
+      {!refreshFailed && 'checkin_date' in result && canRefresh(result) &&
+        <button className="primary" disabled={busy} onClick={updatePlan}>
+          <RefreshCw size={17} className={busy ? 'animate-spin' : ''} />{busy ? '生成中…' : '更新今日康复计划'}
+        </button>}
+      <button disabled={busy} className="secondary" onClick={onBack}>返回总览</button>
+    </div>;
+  }
 
-        <div className="bg-white rounded-2xl p-5 shadow-sm space-y-4">
-          <h3 className="font-semibold mb-4">核心康复指标</h3>
-          <div>
-            <label className="block text-sm mb-2">关节活动度</label>
-            <Input value={romInput} onChange={(e) => setRomInput(e.target.value)} placeholder="膝关节屈曲95度，伸展0度" className="min-h-[44px]" />
+  return <div className="workspace">
+    <button className="back" onClick={onBack}><ArrowLeft size={18}/>返回总览</button>
+    <h1>每日康复打卡</h1>
+    {state === 'loading' ? <p role="status">正在读取今日记录…</p> :
+      state === 'error' ? <p role="alert">无法读取今日记录，请稍后重新进入。</p> : <>
+      <p>{state === 'editing' ? '已载入今天的记录。保存后将更新本次打卡并重新评估。' : '请选择疼痛评分。没有测量的项目可以留空。'}</p>
+      <form onSubmit={e => { e.preventDefault(); submit(); }}>
+        <div className="check-grid">
+          <div className="stack">
+            <section className="panel">
+              <h2 id="pain">今天的疼痛程度</h2>
+              <div role="group" aria-labelledby="pain" className="pain-options">
+                {Array.from({ length: 11 }, (_, n) => (
+                  <button key={n} type="button" aria-pressed={pain === n} onClick={() => setPain(n)}>{n}</button>
+                ))}
+              </div>
+              <div className="scale"><span>0 无痛</span><span>10 剧痛</span></div>
+            </section>
+            <section className="panel form-panel">
+              <h2>活动情况</h2>
+              <label>关节活动度
+                <input placeholder="例如屈曲 90 度，未测可留空" value={rom} onChange={e => setRom(e.target.value)} />
+              </label>
+              <label>行走能力
+                <select value={walking} onChange={e => setWalking(e.target.value)}>
+                  <option value="">未记录</option><option value="bed">卧床</option>
+                  <option value="walker">助行器</option><option value="double-crutch">双拐辅助</option>
+                  <option value="single-crutch">单拐辅助</option><option value="independent">自主行走</option>
+                </select>
+              </label>
+              <label>今天的感受
+                <textarea value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="哪里不舒服？和昨天相比有什么变化？" />
+              </label>
+            </section>
           </div>
-          <div>
-            <label className="block text-sm mb-2">行走能力</label>
-            <Select value={walkingAbility} onValueChange={setWalkingAbility}>
-              <SelectTrigger className="min-h-[44px]"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="bed">卧床</SelectItem>
-                <SelectItem value="walker">助行器</SelectItem>
-                <SelectItem value="double-crutch">双拐辅助</SelectItem>
-                <SelectItem value="single-crutch">单拐辅助</SelectItem>
-                <SelectItem value="independent">自主行走</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-5 shadow-sm">
-          <h3 className="font-semibold mb-4">不适症状（选填）</h3>
-          <div className="flex flex-wrap gap-2">
-            {symptoms.map((symptom) => (
-              <button key={symptom} onClick={() => toggleSymptom(symptom)}
-                className={`px-4 py-2 rounded-full text-sm transition-colors min-h-[44px] ${selectedSymptoms.includes(symptom) ? 'bg-[#2A79E6] text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
-                {symptom}
-              </button>
+          <section className="panel">
+            <h2>不适症状</h2>
+            <p>未选择的项目将保留为不确定。</p>
+            {Object.keys(symptoms).map(name => (
+              <div className="symptom" key={name} role="group" aria-label={name}>
+                <span>{name}</span>
+                {options.map(([value, label]) => (
+                  <button type="button" key={value} data-answer={value}
+                    aria-pressed={(answers[name] ?? 'unknown') === value}
+                    onClick={() => setAnswers(prev => ({ ...prev, [name]: value }))}>{label}</button>
+                ))}
+              </div>
             ))}
-          </div>
+          </section>
         </div>
-
-        <div className="bg-white rounded-2xl p-5 shadow-sm">
-          <h3 className="font-semibold mb-4">今天的康复感受（选填）</h3>
-          <Textarea value={feedback} onChange={(e) => setFeedback(e.target.value)}
-            placeholder="可以写下今天的康复感受、遇到的问题，AI会为你解答"
-            className="min-h-[120px] resize-none" />
+        <div className="submit-row">
+          <small>{pain === null ? '请选择 0 至 10 分中的一项' : '提交后进行安全评估，计划需另行更新。'}</small>
+          <button className="primary" type="submit" disabled={busy || pain === null}>
+            {busy ? '正在提交…' : state === 'editing' ? '保存修改' : '提交今日打卡'}
+          </button>
         </div>
-      </div>
-
-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-4">
-        <Button onClick={handleSubmit} disabled={submitting}
-          className="w-full bg-[#2A79E6] hover:bg-[#2267c7] h-12 text-base">
-          {submitting ? <span className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />提交中...</span> : '提交今日打卡'}
-        </Button>
-        <p className="text-xs text-gray-500 text-center mt-2">提交后可点击"更新今日康复计划"，AI将根据最新数据个性化调整训练方案</p>
-      </div>
-    </div>
-  );
+      </form>
+    </>}
+  </div>;
 }

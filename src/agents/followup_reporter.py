@@ -1,25 +1,49 @@
-"""
-随访报告生成器 — 面向医生的结构化康复进展报告。
-
-修复点：
-- 去掉了原方案 `safety_result` 作为独立 dict 参数传入，
-  改为从 patient_state 直接读取安全判读结果，减少参数传递链。
-- prompt 末尾明确要求 JSON 返回。
-- 添加了趋势数据的量化描述。
-- export_format_markdown 现在由 LLM 真正生成而非空占位。
-"""
+"""Summarize recorded facts by default in the graph. Optional model reports are drafts."""
 
 import logging
 from typing import Dict, Any
 from datetime import datetime
 
-from src.models.llm_client import get_llm_client
+from src.domain.observations import observed
+from src.models.llm_client import LLMResponseError, get_llm_client
 
 logger = logging.getLogger(__name__)
 
 
 class FollowupReporter:
     """骨科随访报告生成器（医生视角）。"""
+
+    def __init__(self, mode: str = "llm"):
+        if mode not in {"llm", "template"}:
+            raise ValueError("REPORT_MODE must be template or llm")
+        self.mode = mode
+
+    @staticmethod
+    def _record_summary(state: dict) -> dict:
+        now = datetime.now()
+        summary = (f"{observed(state.get('surgery_type'))} 术后第 {observed(state.get('days_post_op'))} 天，"
+                   f"疼痛评分 {observed(state.get('pain_score'))}，活动度 {observed(state.get('rom'))}。")
+        status = observed(state.get("safety_status"))
+        risk = observed(state.get("safety_level"))
+        findings = [
+            f"患者自述：{observed(state.get('daily_feedback'))}",
+            f"行走能力：{observed(state.get('walking_ability'))}",
+            f"复核状态：{observed(state.get('human_review_status'))}",
+        ]
+        alerts = [f"评估状态 {status}，等级 {risk}", observed(state.get("safety_reasoning"))]
+        recommendations = [observed(state.get("safety_recommendation"))]
+        # Indent raw text as data. Markdown exports must not turn it into links.
+        lines = ["# 随访记录", "", *("    " + line for item in
+                 [summary, *findings, *alerts, *recommendations] for line in item.splitlines())]
+        return {
+            "report_id": f"RPT-{now:%Y%m%d%H%M%S%f}", "patient_id": state.get("patient_id"),
+            "report_date": now.date().isoformat(), "generated_at": now.isoformat(),
+            "source": "template", "summary": summary,
+            "progress_assessment": {key: "unknown" for key in
+                                    ("pain_control", "rom_progress", "functional_status", "compliance")},
+            "key_findings": findings, "risk_alerts": alerts, "recommendations": recommendations,
+            "next_review": "未记录", "export_format_markdown": "\n".join(lines),
+        }
 
     REPORT_PROMPT = """你是一位骨科临床随访专员。
 请根据患者的康复数据，生成一份结构化的随访报告。
@@ -66,7 +90,7 @@ class FollowupReporter:
     ],
     "recommendations": [
         "针对性的康复建议1",
-        "用药调整建议（如有）",
+        "需与开方医生核对的问题（禁止建议调整用药）",
         "复诊建议"
     ],
     "next_review": "建议下次复诊时间（术后X周或X个月）",
@@ -82,20 +106,22 @@ class FollowupReporter:
 
     def generate_report(self, patient_state: Dict[str, Any]) -> Dict[str, Any]:
         """生成随访报告。安全判读信息直接从 patient_state 中读取。"""
+        if self.mode == "template":
+            return self._record_summary(patient_state)
         prompt = self.REPORT_PROMPT.format(
             patient_id=patient_state.get("patient_id", "未知"),
             surgery_type=patient_state.get("surgery_type", "未知"),
             surgery_date=patient_state.get("surgery_date", "未知"),
             days_post_op=patient_state.get("days_post_op", 0),
             recovery_phase=patient_state.get("recovery_phase", "未知"),
-            completion_rate=patient_state.get("completion_rate", 0),
-            pain_score=patient_state.get("pain_score", 0),
-            pain_trend=patient_state.get("pain_trend", "稳定"),
+            completion_rate=observed(patient_state.get("completion_rate")),
+            pain_score=observed(patient_state.get("pain_score")),
+            pain_trend=observed(patient_state.get("pain_trend")),
             rom=patient_state.get("rom", "未记录"),
-            rom_trend=patient_state.get("rom_trend", "稳步改善"),
-            vital_signs=patient_state.get("vital_signs", "正常范围"),
+            rom_trend=observed(patient_state.get("rom_trend")),
+            vital_signs=observed(patient_state.get("vital_signs")),
             patient_feedback=patient_state.get("daily_feedback", "无反馈"),
-            safety_level=patient_state.get("safety_level", "normal"),
+            safety_level=observed(patient_state.get("safety_level")),
             safety_reasoning=patient_state.get("safety_reasoning", ""),
             safety_recommendation=patient_state.get("safety_recommendation", ""),
         )
@@ -106,6 +132,13 @@ class FollowupReporter:
             temperature=0.1,
             max_tokens=2560,
         )
+
+        if not isinstance(report, dict) or report.get("error"):
+            raise LLMResponseError(
+                f"随访报告生成失败：{report.get('error') if isinstance(report, dict) else '非对象响应'}"
+            )
+        if not isinstance(report.get("summary"), str) or not report["summary"].strip():
+            raise LLMResponseError("随访报告缺少有效的 summary")
 
         report["report_id"] = f"RPT-{datetime.now().strftime('%Y%m%d%H%M%S')}"
         report["patient_id"] = patient_state.get("patient_id")
@@ -148,8 +181,8 @@ def generate_discharge_summary(patient_state: Dict[str, Any]) -> Dict[str, Any]:
         days_post_op=patient_state.get("days_post_op", 0),
         recovery_phase=patient_state.get("recovery_phase", ""),
         rom=patient_state.get("rom", "未记录"),
-        pain_score=patient_state.get("pain_score", 0),
-        completion_rate=patient_state.get("completion_rate", 0),
+        pain_score=observed(patient_state.get("pain_score")),
+        completion_rate=observed(patient_state.get("completion_rate")),
     )
 
     llm = get_llm_client()

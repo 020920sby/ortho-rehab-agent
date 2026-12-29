@@ -87,13 +87,13 @@ export function EmergencyContactDialog({ open, onOpenChange }: EmergencyContactD
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Phone className="w-5 h-5 text-[#2A79E6]" />紧急联系人
+            <Phone className="w-5 h-5 text-[color:var(--green)]" />紧急联系人
           </DialogTitle>
         </DialogHeader>
 
         {loading ? (
           <div className="flex justify-center py-8">
-            <Loader2 className="w-6 h-6 text-[#2A79E6] animate-spin" />
+            <Loader2 className="w-6 h-6 text-[color:var(--green)] animate-spin" />
           </div>
         ) : (
           <div className="space-y-4 pt-2">
@@ -114,9 +114,9 @@ export function EmergencyContactDialog({ open, onOpenChange }: EmergencyContactD
                           </span>
                         )}
                       </div>
-                      <div className="text-sm text-[#2A79E6] font-medium mt-0.5">{c.phone}</div>
+                      <div className="text-sm text-[color:var(--green)] font-medium mt-0.5">{c.phone}</div>
                     </div>
-                    <a href={`tel:${c.phone}`} className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-[#48C774] text-white rounded-full">
+                    <a href={`tel:${c.phone}`} className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-[#207454] text-white rounded-full">
                       <Phone className="w-4 h-4" />
                     </a>
                   </div>
@@ -184,7 +184,7 @@ export function EmergencyContactDialog({ open, onOpenChange }: EmergencyContactD
                 )}
 
                 <Button onClick={handleSave} disabled={saving}
-                  className="w-full bg-[#2A79E6] hover:bg-[#2267c7] h-12">
+                  className="w-full bg-[var(--green)] hover:bg-[var(--deep)] h-12">
                   {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
                   保存联系人
                 </Button>

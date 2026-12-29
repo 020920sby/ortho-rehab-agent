@@ -1,16 +1,11 @@
-# ===========================================
-# 骨科康复安全规则配置
-# ===========================================
-# 修复点：
-# - 原方案 YAML 中 condition 字段是字符串，需在代码中 eval() ，危险且脆弱。
-#   这里改为结构化的 conditions 列表，每个条件包含 field/operator/value，代码直接解析。
-# - 新增 severity 字段，支持分级响应。
-# - 新增 surgical_phase 字段，规则可按康复阶段精准匹配。
-# ===========================================
-
-# ── 紧急关键词（命中任一即为 emergency） ─────────
+# 结构化条件决定匹配结果。分期名称与区间统一由 recovery_phases 提供。
+# 关键词只处理窄范围的直接否认。更多语义交由安全判读，并保留人工复核入口。
 emergency_keywords:
   - 胸痛
+  - 胸口很疼
+  - 胸口疼
+  - 胸口痛
+  - 喘不上气
   - 呼吸困难
   - 咯血
   - 意识模糊
@@ -26,10 +21,16 @@ emergency_keywords:
 
 # ── 分级预警规则 ──────────────────────────────
 warning_rules:
+  - name: "对话中出现需线下评估的术后变化"
+    severity: warning
+    conditions:
+      - {field: chat_review_required, operator: is_true}
+    action: "暂停训练并立即就医评估，恢复安排由医疗团队确认"
+    requires_doctor_review: true
+
   # -- 活动度异常 --
   - name: "TKA术后活动度停滞"
     severity: warning
-    surgical_phase: "subacute"
     conditions:
       - field: surgery_type
         operator: equals
@@ -45,7 +46,6 @@ warning_rules:
 
   - name: "ACL术后伸展缺失"
     severity: warning
-    surgical_phase: "early_protection"
     conditions:
       - field: surgery_type
         operator: equals
@@ -74,7 +74,6 @@ warning_rules:
 
   - name: "术后疼痛不减"
     severity: warning
-    surgical_phase: "recovery"
     conditions:
       - field: days_post_op
         operator: greater_than
@@ -109,6 +108,15 @@ warning_rules:
         value: null
     action: "建议监测小腿肿胀变化，如出现疼痛及时就医"
     requires_doctor_review: false
+
+  # 信息不完整，先补问或复核。不能把未回答当作否认。
+  - name: "小腿肿胀伴疼痛情况未明"
+    severity: attention
+    conditions:
+      - {field: calf_swelling, operator: is_true}
+      - {field: calf_pain, operator: is_unknown}
+    action: "请补充小腿是否疼痛，联系医生核对。"
+    requires_doctor_review: true
 
   # -- 感染相关 --
   - name: "疑似切口感染"
@@ -156,20 +164,73 @@ warning_rules:
     requires_doctor_review: true
 
 # ── 康复阶段定义 ──────────────────────────────
+# 沿用项目原有分期内容，待临床复核。规划与判读共享同一组区间。
 recovery_phases:
   TKA:
-    - {name: "急性期", range: [0, 14]}
-    - {name: "亚急性期", range: [15, 42]}
-    - {name: "恢复期", range: [43, 90]}
-    - {name: "维持期", range: [91, 999]}
+  - name: 急性期
+    range: [0, 14]
+    reference: 术后0-2周急性期：膝关节屈曲0→90度，疼痛VAS≤5分，助行器部分负重。冰敷+踝泵+DVT预防。
+    examples: 踝泵、股四头肌等长、直腿抬高、CPM、被动伸膝
+    restrictions: 深蹲、抗阻训练、独立上下楼、跳跃
+  - name: 亚急性期
+    range: [15, 42]
+    reference: 术后2-6周亚急性期：膝关节屈曲≥90→110度，过渡至手杖。闭链运动+平衡训练。
+    examples: 坐位屈膝滑动、靠墙静蹲(浅)、功率自行车(低阻)、单拐行走
+    restrictions: 深蹲>90°、跑步、跳跃、抗阻伸膝
+  - name: 恢复期
+    range: [43, 90]
+    reference: 术后6周-3月恢复期：恢复正常步态，屈曲≥110度。上下楼梯+功率自行车。
+    examples: 上下楼梯、功率自行车(中阻)、平衡训练、弹力带训练
+    restrictions: 高冲击运动、负重深蹲
+  - name: 维持期
+    range: [91, 999]
+    reference: 术后3月+维持期：完全功能恢复，回归运动。活动度≥120度，肌力≥健侧85%。
+    examples: 快走、游泳、低冲击运动、逐步回归正常
+    restrictions: 竞技运动需医生评估
   THA:
-    - {name: "急性期", range: [0, 14]}
-    - {name: "亚急性期", range: [15, 42]}
-    - {name: "恢复期", range: [43, 90]}
-    - {name: "维持期", range: [91, 999]}
+  - name: 急性期
+    range: [0, 14]
+    reference: 术后0-2周急性期：严格遵守防脱位注意事项（后外侧入路：不屈髋>90度、不内收、不内旋）。助行器部分负重。
+    examples: 踝泵、股四头肌等长、臀肌等长、助行器行走
+    restrictions: 屈髋>90°、内收过中线、内旋、跷二郎腿、深蹲
+  - name: 亚急性期
+    range: [15, 42]
+    reference: 术后2-6周亚急性期：逐步过渡至手杖完全负重。加强臀中肌+髋外展训练。
+    examples: 站立髋外展、坐-站训练、功率自行车(无阻力)、过渡手杖
+    restrictions: 深蹲、弯腰捡物、坐低矮沙发
+  - name: 恢复期
+    range: [43, 90]
+    reference: 术后6周-3月恢复期：恢复正常步态。6周后逐渐解除活动限制。游泳+功率自行车。
+    examples: 上下楼梯、功率自行车(低阻)、弹力带髋外展、平衡训练
+    restrictions: 高冲击、竞技运动
+  - name: 维持期
+    range: [91, 999]
+    reference: 术后3月+维持期：完全功能恢复。避免高冲击运动，维持体重。
+    examples: 快走、游泳、高尔夫、逐步回归运动
+    restrictions: 接触性运动需医生评估
   ACL:
-    - {name: "急性保护期", range: [0, 14]}
-    - {name: "早期保护性训练期", range: [15, 42]}
-    - {name: "肌力重建期", range: [43, 90]}
-    - {name: "运动准备期", range: [91, 180]}
-    - {name: "回归运动期", range: [181, 999]}
+  - name: 急性保护期
+    range: [0, 14]
+    reference: 术后0-2周急性保护期：支具锁定0度，双拐足尖触地负重。目标完全伸展，激活股四头肌。
+    examples: 踝泵、股四头肌等长、被动完全伸展(垫毛巾卷)、冰敷、支具锁定0°
+    restrictions: 主动屈膝、负重行走、任何抗阻
+  - name: 早期保护性训练期
+    range: [15, 42]
+    reference: 术后2-6周早期保护期：屈曲≥120度，逐步脱拐。闭链运动，严禁开链伸膝抗阻。
+    examples: 闭链浅蹲(0-60°)、功率自行车(无阻力)、平衡板、支具解锁渐增
+    restrictions: 开链伸膝抗阻、旋转运动、跳跃
+  - name: 肌力重建期
+    range: [43, 90]
+    reference: 术后6周-3月肌力重建期：深蹲+弓步+单腿训练。功率自行车。仍避免开链伸膝。
+    examples: 闭链深蹲渐进、腿举机、平衡训练加强、慢跑(后期)
+    restrictions: 开链伸膝抗阻、急停转向
+  - name: 运动准备期
+    range: [91, 180]
+    reference: 术后3-6月运动准备期：跳跃训练+敏捷性训练。等速肌力测试评估。
+    examples: 敏捷梯、跳跃训练渐进、运动专项训练
+    restrictions: 比赛、对抗训练
+  - name: 回归运动期
+    range: [181, 999]
+    reference: 术后6-12月回归运动期：运动专项训练。需通过全套回归运动标准测试。
+    examples: 逐渐回归运动
+    restrictions: 需通过功能测试

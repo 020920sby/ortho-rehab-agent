@@ -1,19 +1,6 @@
-"""
-GraphRAG — 骨科知识图谱增强检索。
-
-与普通向量检索不同，GraphRAG 利用知识图谱中实体之间的关系
-进行更深层的推理。例如：
-- "TKA术后疼痛" → 自动关联 "多模式镇痛方案" → "塞来昔布" → "NSAIDs禁忌证"
-- 支持多跳推理：查询症状 → 关联并发症 → 关联紧急处理流程
-
-本模块使用轻量级实体关系图谱（基于 networkx + JSON 定义），
-结合向量检索形成混合召回。
-"""
-
-import json
+"""Local orthopaedic entity dictionary. Legacy GraphRAG names remain for callers."""
 import logging
-from typing import List, Dict, Any, Optional, Set
-from pathlib import Path
+from typing import List, Dict, Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -140,15 +127,7 @@ class OrthoGraphRAG:
         return entity.get("contraindicated_actions", [])
 
     def graph_search(self, query: str, max_hops: int = 2) -> Dict[str, Any]:
-        """
-        基于知识图谱的多跳检索。
-
-        流程：
-        1. 从查询中提取手术类型关键词
-        2. 找到对应实体及其关系
-        3. 沿关系遍历 1-2 跳获取相关知识
-        返回结构化知识片段。
-        """
+        """Match terms and read attributes. max_hops only toggles contraindications."""
         query_lower = query.lower()
 
         # 匹配手术类型
@@ -183,7 +162,7 @@ class OrthoGraphRAG:
                     f"【{entity['name']}关键肌群】{', '.join(entity['key_muscles'])}"
                 )
 
-        # 2跳：匹配到并发症时获取其紧急处理措施
+        # 读取匹配到的并发症属性
         for comp_id in matched_complications:
             entity = self.kg["entities"].get(comp_id, {})
             if entity.get("symptoms"):
@@ -203,5 +182,5 @@ class OrthoGraphRAG:
             "matched_surgeries": matched_surgeries,
             "matched_complications": matched_complications,
             "context": "\n".join(context_parts),
-            "relations_used": max_hops,
+            "relations_used": 0,  # No edge traversal in a dictionary lookup.
         }

@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   # ── FastAPI 后端服务 ──────────────────────────
   api:
@@ -8,11 +6,15 @@ services:
       dockerfile: Dockerfile
     container_name: ortho-api
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     environment:
-      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.baichuan-ai.com/v1}
+      - LLM_BASE_URL=${LLM_BASE_URL:-http://127.0.0.1:1/v1}
       - LLM_MODEL=${LLM_MODEL:-Baichuan4}
-      - LLM_API_KEY=${LLM_API_KEY}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - REPORT_MODE=${REPORT_MODE:-template}
+      - API_HOST=0.0.0.0
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-Baichuan-Text-Embedding}
+      - ANONYMIZED_TELEMETRY=False
       - CHROMA_PERSIST_DIR=/data/chroma_db
       - KNOWLEDGE_GUIDELINES_DIR=/app/knowledge/guidelines
       - KNOWLEDGE_SCALES_DIR=/app/knowledge/scales
@@ -29,7 +31,7 @@ services:
       dockerfile: Dockerfile.frontend
     container_name: ortho-frontend
     ports:
-      - "80:80"
+      - "127.0.0.1:80:80"
     depends_on:
       - api
     restart: unless-stopped

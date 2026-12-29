@@ -59,3 +59,15 @@ data/*.sqlite3
 
 # Docker
 .docker/
+
+# Never publish local records or private evaluation artifacts
+.env.*
+!.env.example
+.artifacts/
+*.db*
+*.sqlite*
+*.pem
+*.key
+coverage/
+playwright-report/
+test-results/

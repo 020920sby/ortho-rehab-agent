@@ -36,7 +36,7 @@ export function Profile({ onNavigate }: ProfileProps) {
     try {
       setLoading(true);
       const info = await getPatient(patientId);
-      setPatientInfo(info || {});
+      setPatientInfo({ ...info });
     } catch {
       /* use defaults */
     } finally {
@@ -83,9 +83,9 @@ export function Profile({ onNavigate }: ProfileProps) {
     }
   };
 
-  const surgeryType = String(patientInfo.surgery_type || 'TKA');
+  const surgeryType = String(patientInfo.surgery_type || '');
   const surgeryDate = String(patientInfo.surgery_date || '');
-  const recoveryPhase = String(patientInfo.recovery_phase || '亚急性期');
+  const recoveryPhase = String(patientInfo.recovery_phase || '阶段待确认');
 
   const menuItems = [
     {
@@ -99,7 +99,7 @@ export function Profile({ onNavigate }: ProfileProps) {
     {
       section: '病历医嘱管理',
       items: [
-        { title: '出院小结', subtitle: '已上传 1 份', icon: FileText, action: undefined, isUpload: true },
+        { title: '出院小结', subtitle: '上传并核对出院资料', icon: FileText, action: undefined, isUpload: true },
         { title: '医嘱记录', subtitle: '查看所有医嘱与康复指导', icon: ClipboardList, action: () => onNavigate('order-records') },
       ],
     },
@@ -116,7 +116,7 @@ export function Profile({ onNavigate }: ProfileProps) {
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-[#2A79E6] animate-spin" />
+        <Loader2 className="w-8 h-8 text-[color:var(--green)] animate-spin" />
       </div>
     );
   }
@@ -128,7 +128,7 @@ export function Profile({ onNavigate }: ProfileProps) {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
             <Avatar className="w-16 h-16">
-              <AvatarFallback className="bg-[#2A79E6] text-white text-xl">
+              <AvatarFallback className="bg-[var(--green)] text-white text-xl">
                 {(editName || patientName)[0]}
               </AvatarFallback>
             </Avatar>
@@ -147,8 +147,8 @@ export function Profile({ onNavigate }: ProfileProps) {
                 </div>
               ) : (
                 <div>
-                  <h2 className="font-semibold text-lg mb-1">{patientName}</h2>
-                  <p className="text-sm text-gray-600">{surgeryType}术后 · {recoveryPhase}</p>
+                  <h2 className="font-semibold text-lg mb-1">{patientName || patientId}</h2>
+                  <p className="text-sm text-gray-600">{surgeryType ? surgeryType + '术后 · ' + recoveryPhase : '请完善手术信息'}</p>
                   {surgeryDate && <p className="text-xs text-gray-400">手术日期：{surgeryDate}</p>}
                 </div>
               )}
@@ -160,7 +160,7 @@ export function Profile({ onNavigate }: ProfileProps) {
                 onClick={() => setEditMode(false)} disabled={saving}>
                 <X className="w-4 h-4" />
               </Button>
-              <Button size="sm" className="min-h-[44px] bg-[#2A79E6]"
+              <Button size="sm" className="min-h-[44px] bg-[var(--green)]"
                 onClick={handleSave} disabled={saving}>
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
               </Button>
@@ -227,7 +227,7 @@ export function Profile({ onNavigate }: ProfileProps) {
               onChange={(e) => setEditContact(e.target.value)}
               placeholder="联系电话" className="min-h-[44px]" />
           </div>
-          <Button className="w-full bg-[#2A79E6] hover:bg-[#2267c7] h-12"
+          <Button className="w-full bg-[var(--green)] hover:bg-[var(--deep)] h-12"
             onClick={handleSave} disabled={saving}>
             {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
             保存修改
@@ -240,7 +240,7 @@ export function Profile({ onNavigate }: ProfileProps) {
         <div className="bg-white mx-4 mt-4 rounded-2xl shadow-sm p-5">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-blue-50 rounded-full flex items-center justify-center">
-              <Stethoscope className="w-5 h-5 text-[#2A79E6]" />
+              <Stethoscope className="w-5 h-5 text-[color:var(--green)]" />
             </div>
             <div>
               <div className="font-medium text-sm">手术信息</div>
@@ -269,7 +269,7 @@ export function Profile({ onNavigate }: ProfileProps) {
                     onClick={item.action}
                     className="w-full flex items-center gap-4 px-5 py-4 hover:bg-gray-50 transition-colors min-h-[60px]">
                     <div className="flex-shrink-0 w-10 h-10 bg-blue-50 rounded-full flex items-center justify-center">
-                      <Icon className="w-5 h-5 text-[#2A79E6]" />
+                      <Icon className="w-5 h-5 text-[color:var(--green)]" />
                     </div>
                     <div className="flex-1 text-left">
                       <div className="font-medium text-sm mb-1">{item.title}</div>

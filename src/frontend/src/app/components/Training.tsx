@@ -1,9 +1,8 @@
 {/* 2026-05-03 修复：训练计划页面 - 计时模式、跳过原因、exercise-log API、toast通知 */}
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Button } from './ui/button';
 import { Progress } from './ui/progress';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from './ui/dialog';
-import { Textarea } from './ui/textarea';
 import { Check, Clock, Repeat, AlertTriangle, ArrowLeft, Loader2, Play, Pause, SkipForward } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePatient } from '../App';
@@ -17,6 +16,7 @@ interface Exercise {
   keyPoints: string;
   warning: string;
   completed: boolean;
+  exercise_key?: string;
 }
 
 interface TrainingProps {
@@ -24,8 +24,10 @@ interface TrainingProps {
 }
 
 function parseDurationSeconds(duration: string): number {
-  const m = duration.match(/(\d+)/);
-  return m ? parseInt(m[1], 10) * 60 : 300; // default 5 min
+  const match = duration.trim().match(/^(\d+(?:\.\d+)?)\s*(分钟|分|秒|min|s)$/i);
+  if (!match) return 0;
+  const seconds = Number(match[1]) * (/^(秒|s)$/i.test(match[2]) ? 1 : 60);
+  return Number.isSafeInteger(seconds) ? seconds : 0;
 }
 
 export function Training({ onBack }: TrainingProps) {
@@ -33,12 +35,16 @@ export function Training({ onBack }: TrainingProps) {
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [loading, setLoading] = useState(true);
   const [completing, setCompleting] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const [blockedReason, setBlockedReason] = useState('');
+  const [executionStatus, setExecutionStatus] = useState('missing');
+  const [planId, setPlanId] = useState<number | null>(null);
+  const [planVersion, setPlanVersion] = useState<number | null>(null);
 
   // 2026-05-03 修复：计时器模式
   const [timerExercise, setTimerExercise] = useState<Exercise | null>(null);
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // 2026-05-03 修复：跳过原因对话框
   const [skipDialogOpen, setSkipDialogOpen] = useState(false);
@@ -50,14 +56,17 @@ export function Training({ onBack }: TrainingProps) {
       setLoading(true);
       const data = await getExercises(patientId);
       setExercises(data.exercises || []);
+      setBlocked(Boolean(data.blocked));
+      setBlockedReason(data.reason || '');
+      setExecutionStatus(data.execution_status || 'missing');
+      setPlanId(data.plan_id ?? null);
+      setPlanVersion(data.plan_version ?? null);
     } catch {
-      setExercises([
-        { id: '1', name: '直腿抬高训练', duration: '10分钟', sets: '3组×15次', keyPoints: '保持膝盖伸直，缓慢抬起', warning: '避免用力过猛，感到剧痛立即停止', completed: false },
-        { id: '2', name: '膝关节屈伸练习', duration: '8分钟', sets: '2组×10次', keyPoints: '坐姿进行，动作缓慢', warning: '屈曲角度不超过当前最大值', completed: false },
-        { id: '3', name: '踝泵运动', duration: '5分钟', sets: '持续5分钟', keyPoints: '脚尖向上勾起，向下压', warning: '预防血栓，每小时建议做一次', completed: false },
-        { id: '4', name: '靠墙静蹲', duration: '6分钟', sets: '3组×30秒', keyPoints: '膝关节不超过脚尖', warning: '如感到膝盖疼痛，减少下蹲深度', completed: false },
-        { id: '5', name: '行走训练', duration: '15分钟', sets: '室内行走', keyPoints: '保持正确姿势，均匀负重', warning: '使用单拐辅助，避免跌倒', completed: false },
-      ]);
+      // Never invent a training list when the API fails.
+      setExercises([]);
+      setBlocked(true);
+      setBlockedReason('加载训练计划失败，请检查网络后重试');
+      setExecutionStatus('error');
     } finally {
       setLoading(false);
     }
@@ -67,41 +76,24 @@ export function Training({ onBack }: TrainingProps) {
     fetchExercises();
   }, [fetchExercises]);
 
-  // Timer cleanup
+  // The timer is a convenience. Only an explicit confirmation writes a record.
   useEffect(() => {
-    return () => { if (timerRef.current) clearInterval(timerRef.current); };
-  }, []);
+    if (!timerRunning || timerSeconds <= 0) return;
+    const timer = setTimeout(() => {
+      setTimerSeconds(timerSeconds - 1);
+      if (timerSeconds === 1) setTimerRunning(false);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [timerRunning, timerSeconds]);
 
   const startTimer = (exercise: Exercise) => {
-    if (timerRef.current) clearInterval(timerRef.current);
     const seconds = parseDurationSeconds(exercise.duration);
     setTimerExercise(exercise);
     setTimerSeconds(seconds);
-    setTimerRunning(true);
-    timerRef.current = setInterval(() => {
-      setTimerSeconds((prev) => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current!);
-          setTimerRunning(false);
-          handleCompleteExercise(exercise.id);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    toast.info(`开始计时：${exercise.name}`);
-  };
-
-  const pauseTimer = () => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = null;
-    setTimerRunning(false);
-    toast.info('计时已暂停');
+    setTimerRunning(seconds > 0);
   };
 
   const stopTimer = () => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = null;
     setTimerExercise(null);
     setTimerRunning(false);
     setTimerSeconds(0);
@@ -112,20 +104,20 @@ export function Training({ onBack }: TrainingProps) {
     const name = ex?.name || '';
     try {
       setCompleting(id);
-      await completeExerciseApi(patientId, id);
-      await logExercise(patientId, {
-        exercise_id: id,
-        exercise_name: name,
-        completed: true,
-        skipped_reason: '',
-      });
+      const versionMeta = {
+        plan_id: planId,
+        plan_version: planVersion,
+        exercise_key: exercises.find((e) => e.id === id)?.exercise_key,
+      };
+      await completeExerciseApi(patientId, id, versionMeta);
       setExercises((prev) => prev.map((e) => (e.id === id ? { ...e, completed: true } : e)));
       toast.success(`✅ 已完成：${name}`);
       setTimerExercise(null);
       setTimerRunning(false);
     } catch {
-      setExercises((prev) => prev.map((e) => (e.id === id ? { ...e, completed: true } : e)));
-      toast.success(`✅ 已完成：${name}`);
+      stopTimer();
+      await fetchExercises();
+      toast.error('记录未确认，已重新核对计划状态');
     } finally {
       setCompleting(null);
     }
@@ -142,13 +134,18 @@ export function Training({ onBack }: TrainingProps) {
         exercise_name: name,
         completed: false,
         skipped_reason: skipReason || '未说明',
+        plan_id: planId,
+        plan_version: planVersion,
+        exercise_key: exercises.find((e) => e.id === skipExerciseId)?.exercise_key,
       });
       setSkipDialogOpen(false);
       setSkipReason('');
       setSkipExerciseId(null);
       toast.info(`已跳过：${name}`);
     } catch {
-      toast.error('记录失败');
+      setSkipDialogOpen(false);
+      await fetchExercises();
+      toast.error('记录未确认，已重新核对计划状态');
     } finally {
       setCompleting(null);
     }
@@ -174,7 +171,7 @@ export function Training({ onBack }: TrainingProps) {
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-[#2A79E6] animate-spin" />
+        <Loader2 className="w-8 h-8 text-[color:var(--green)] animate-spin" />
       </div>
     );
   }
@@ -182,46 +179,25 @@ export function Training({ onBack }: TrainingProps) {
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Timer Overlay */}
-      {timerExercise && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-8 w-full max-w-sm text-center shadow-2xl">
-            <h2 className="font-semibold text-lg mb-1">{timerExercise.name}</h2>
-            <p className="text-sm text-gray-500 mb-6">{timerExercise.keyPoints}</p>
-            <div className="text-7xl font-bold text-[#2A79E6] mb-8 font-mono">
-              {formatTime(timerSeconds)}
-            </div>
-            <div className="flex gap-3">
-              {timerRunning ? (
-                <Button variant="outline" className="flex-1 h-12" onClick={pauseTimer}>
-                  <Pause className="w-5 h-5 mr-2" />暂停
-                </Button>
-              ) : (
-                <Button className="flex-1 h-12 bg-[#2A79E6]" onClick={() => {
-                  if (timerSeconds <= 0) {
-                    handleCompleteExercise(timerExercise.id);
-                  } else {
-                    setTimerRunning(true);
-                    timerRef.current = setInterval(() => {
-                      setTimerSeconds((prev) => {
-                        if (prev <= 1) {
-                          clearInterval(timerRef.current!);
-                          setTimerRunning(false);
-                          handleCompleteExercise(timerExercise.id);
-                          return 0;
-                        }
-                        return prev - 1;
-                      });
-                    }, 1000);
-                  }
-                }}>
-                  <Play className="w-5 h-5 mr-2" />继续
-                </Button>
-              )}
-              <Button variant="ghost" className="h-12" onClick={stopTimer}>退出</Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog open={!!timerExercise} onOpenChange={open => { if (!open) stopTimer(); }}>
+        <DialogContent className="sm:max-w-sm text-center">
+          <DialogHeader><DialogTitle>{timerExercise?.name}</DialogTitle></DialogHeader>
+          <p className="text-sm">{timerExercise?.keyPoints}</p>
+          <p className="text-sm text-amber-800">{timerExercise?.warning}</p>
+          {timerSeconds > 0 ? <>
+            <div className="text-6xl text-primary font-mono">{formatTime(timerSeconds)}</div>
+            <Button variant="outline" onClick={() => setTimerRunning(!timerRunning)}>
+              {timerRunning ? <><Pause />暂停</> : <><Play />继续</>}
+            </Button>
+          </> : <>
+            <p>请按实际情况确认。退出不会登记完成。</p>
+            <Button disabled={!!completing} onClick={() => timerExercise && handleCompleteExercise(timerExercise.id)}>
+              确认已完成
+            </Button>
+          </>}
+          <Button variant="ghost" onClick={stopTimer}>退出</Button>
+        </DialogContent>
+      </Dialog>
 
       {/* Skip Reason Dialog */}
       <Dialog open={skipDialogOpen} onOpenChange={setSkipDialogOpen}>
@@ -235,7 +211,7 @@ export function Training({ onBack }: TrainingProps) {
               <button key={reason}
                 onClick={() => setSkipReason(reason)}
                 className={`w-full text-left px-4 py-3 rounded-xl border text-sm transition-colors ${
-                  skipReason === reason ? 'border-[#2A79E6] bg-blue-50 text-[#2A79E6]' : 'border-gray-200 hover:border-gray-300'
+                  skipReason === reason ? 'border-[var(--green)] bg-blue-50 text-[color:var(--green)]' : 'border-gray-200 hover:border-gray-300'
                 }`}>
                 {reason}
               </button>
@@ -243,7 +219,7 @@ export function Training({ onBack }: TrainingProps) {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setSkipDialogOpen(false)} className="flex-1">取消</Button>
-            <Button onClick={handleSkip} className="flex-1 bg-[#2A79E6]"
+            <Button onClick={handleSkip} className="flex-1 bg-[var(--green)]"
               disabled={!skipReason || completing === skipExerciseId}>
               {completing === skipExerciseId ? <Loader2 className="w-4 h-4 animate-spin" /> : '确认跳过'}
             </Button>
@@ -260,27 +236,41 @@ export function Training({ onBack }: TrainingProps) {
         <div className="flex items-start justify-between mb-2">
           <div>
             <h1 className="font-semibold text-xl mb-1">今日康复训练</h1>
-            <p className="text-sm text-gray-600">AI个性化定制 · 坚持就是胜利！</p>
+            <p className="text-sm text-gray-600">{executionStatus === 'allowed_with_monitoring' ? '请留意身体变化，按复核意见执行。' : '按实际情况记录，计时结束后需手动确认。'}</p>
           </div>
         </div>
-        <div className="mt-4">
+        {!blocked && <div className="mt-4">
           <div className="flex justify-between items-center mb-2">
             <span className="text-sm text-gray-600">已完成 {completedCount}/{totalCount} 项</span>
           </div>
           <Progress value={progressPercent} className="h-2" />
-        </div>
+        </div>}
       </div>
 
       {/* Exercise List */}
       <div className="px-4 pt-6 pb-24 space-y-3">
-        {exercises.map((exercise, index) => (
+        {blocked && (
+          <div className="bg-red-50 border border-red-200 rounded-2xl p-5">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold text-red-800">当前计划不可执行</p>
+                <p className="text-sm text-red-700 mt-1">{blockedReason}</p>
+                <p className="text-xs text-red-500 mt-2">
+                  {executionStatus === 'blocked_emergency' ? '请立即就医或拨打 120。平台未通知医生。' : '请返回总览核对评估状态。'}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+        {!blocked && exercises.map((exercise, index) => (
           <div key={exercise.id}
             className={`bg-white rounded-2xl p-4 shadow-sm transition-opacity ${exercise.completed ? 'opacity-60' : ''}`}
           >
             <div className="flex items-start gap-3">
               <div className="flex-shrink-0 pt-1">
                 {exercise.completed ? (
-                  <div className="w-6 h-6 bg-[#48C774] rounded-full flex items-center justify-center">
+                  <div className="w-6 h-6 bg-[#207454] rounded-full flex items-center justify-center">
                     <Check className="w-4 h-4 text-white" />
                   </div>
                 ) : (
@@ -293,7 +283,7 @@ export function Training({ onBack }: TrainingProps) {
                 <div className="flex items-start justify-between mb-2">
                   <h3 className={`font-semibold ${exercise.completed ? 'line-through' : ''}`}>{exercise.name}</h3>
                   {exercise.completed && (
-                    <span className="text-xs text-[#48C774] bg-green-50 px-2 py-1 rounded">已完成</span>
+                    <span className="text-xs text-[#207454] bg-green-50 px-2 py-1 rounded">已完成</span>
                   )}
                 </div>
                 <div className="flex items-center gap-3 text-sm text-gray-600 mb-2">
@@ -313,13 +303,14 @@ export function Training({ onBack }: TrainingProps) {
                     <Button
                       onClick={() => startTimer(exercise)}
                       disabled={completing === exercise.id || timerExercise !== null}
-                      className="flex-1 bg-[#2A79E6] hover:bg-[#2267c7] min-h-[44px]"
+                      className="flex-1 bg-[var(--green)] hover:bg-[var(--deep)] min-h-[44px]"
                     >
-                      <Play className="w-4 h-4 mr-1" />开始训练
+                      <Play className="w-4 h-4 mr-1" />{parseDurationSeconds(exercise.duration) ? '开始计时' : '登记完成'}
                     </Button>
                     {/* 2026-05-03 修复：跳过训练按钮 */}
                     <Button
                       variant="outline"
+                      aria-label="跳过训练"
                       onClick={() => openSkipDialog(exercise.id)}
                       disabled={completing === exercise.id || timerExercise !== null}
                       className="min-h-[44px]"
@@ -334,17 +325,9 @@ export function Training({ onBack }: TrainingProps) {
         ))}
       </div>
 
-      {/* Bottom bar */}
       <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-4">
-        <Button
-          onClick={() => {
-            toast.success('训练记录已提交！');
-            onBack();
-          }}
-          disabled={!allCompleted}
-          className={`w-full h-12 text-base ${allCompleted ? 'bg-[#2A79E6] hover:bg-[#2267c7]' : 'bg-gray-300 text-gray-500 cursor-not-allowed'}`}
-        >
-          {allCompleted ? '🎉 提交训练完成记录' : `还剩 ${totalCount - completedCount} 项训练待完成`}
+        <Button onClick={onBack} className="w-full h-12 text-base">
+          {allCompleted ? '已全部记录，返回总览' : '返回总览'}
         </Button>
       </div>
     </div>

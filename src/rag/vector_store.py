@@ -1,14 +1,4 @@
-"""
-向量库封装 — ChromaDB + BGE Embedding。
-
-修复点：
-- _split_by_sections 正则在原方案中无法捕获第一个标题前的内容和末尾内容。
-  这里重写为按行解析，更可靠。
-- 添加 .query() 返回格式兼容不同 ChromaDB 版本的逻辑。
-- 添加 load_scales() 方法，将 JSON 量表也入库。
-- 改为惰性加载 embedding 模型，节省启动内存。
-"""
-
+"""Chroma storage with explicit embedding requests to the configured endpoint."""
 import os
 import re
 import json
@@ -37,7 +27,7 @@ def _get_chroma_client() -> chromadb.PersistentClient:
 
 
 class OrthoVectorStore:
-    """骨科知识向量库，封装 ChromaDB + BGE 中文 Embedding。"""
+    """骨科知识向量库，封装 ChromaDB + OpenAI 兼容的嵌入服务。"""
 
     COLLECTION_NAME = "ortho_knowledge"
 
@@ -54,10 +44,10 @@ class OrthoVectorStore:
     def _get_embeddings(self, texts: List[str]) -> List[List[float]]:
         """通过百川 Embedding API 获取向量（兼容 OpenAI 格式）。"""
         if self._api_client is None:
-            base_url = os.getenv("LLM_BASE_URL", "https://api.baichuan-ai.com/v1")
+            base_url = os.getenv("LLM_BASE_URL", "http://localhost:8000/v1")
             api_key = os.getenv("LLM_API_KEY", "EMPTY")
             self._embedding_model_name = os.getenv("EMBEDDING_MODEL", "Baichuan-Text-Embedding")
-            self._api_client = OpenAI(base_url=base_url, api_key=api_key)
+            self._api_client = OpenAI(base_url=base_url, api_key=api_key, timeout=20.0, max_retries=1)
             logger.info("Using embedding API: %s @ %s", self._embedding_model_name, base_url)
 
         all_embeddings = []

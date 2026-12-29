@@ -1,197 +1,101 @@
-"""
-LLM客户端 — 统一封装与Baichuan-M2-32B（或其他OpenAI兼容模型）的通信。
-
-修复点：
-- 原方案 sync/async 混用且 achat 只是同步封装。这里使用 AsyncOpenAI 实现真正的异步。
-- 添加重试机制（tenacity），生产环境必备。
-- 添加 Langfuse 可观测性钩子（可选）。
-- json_object 模式时自动在 system prompt 中注入 "JSON" 关键字（OpenAI API 要求）。
-"""
-
-import os
+"""OpenAI-compatible transport. The SDK owns retries. Domain agents validate semantics."""
 import json
 import logging
-from typing import Optional, List, Dict, Any
+import os
+from functools import lru_cache
 
-from openai import OpenAI, AsyncOpenAI
 from dotenv import load_dotenv
-from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+from openai import AsyncOpenAI, OpenAI
 
 load_dotenv()
 logger = logging.getLogger(__name__)
 
 
+class LLMResponseError(RuntimeError):
+    """The provider failed or returned a structurally invalid result."""
+
+
+def _unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate field")
+        result[key] = value
+    return result
+
+
+def _invalid_number(value):
+    raise ValueError("non-finite number")
+
+
+def _parse_object(raw: str) -> dict:
+    try:
+        data = json.loads(raw, object_pairs_hook=_unique_fields, parse_constant=_invalid_number)
+        if not isinstance(data, dict) or not data or "error" in data:
+            raise ValueError("missing object or provider error")
+        return data
+    except (ValueError, TypeError, RecursionError):
+        # Raw responses and JSON fragments can contain patient data.
+        return {"error": "模型未返回有效的 JSON 对象"}
+
+
+def _failure(exc: Exception) -> dict:
+    logger.warning("Model request failed (%s)", type(exc).__name__)
+    return {"error": "模型服务暂不可用"}
+
+
 class LLMClient:
-    """LLM调用客户端，支持 Baichuan-M2-32B 及所有 OpenAI 兼容 API。"""
-
-    def __init__(
-        self,
-        base_url: Optional[str] = None,
-        api_key: Optional[str] = None,
-        model: Optional[str] = None,
-    ):
-        base_url = base_url or os.getenv("LLM_BASE_URL", "http://localhost:8000/v1")
-        api_key = api_key or os.getenv("LLM_API_KEY", "EMPTY")
+    def __init__(self, base_url: str | None = None, api_key: str | None = None,
+                 model: str | None = None):
+        config = dict(
+            base_url=base_url or os.getenv("LLM_BASE_URL", "http://localhost:8000/v1"),
+            api_key=api_key or os.getenv("LLM_API_KEY", "EMPTY"),
+            timeout=45.0,
+            max_retries=1,
+        )
         self.model = model or os.getenv("LLM_MODEL", "Baichuan-M2-32B-GPTQ-Int4")
+        self.sync_client = OpenAI(**config)
+        self.async_client = AsyncOpenAI(**config)
 
-        self.sync_client = OpenAI(base_url=base_url, api_key=api_key)
-        self.async_client = AsyncOpenAI(base_url=base_url, api_key=api_key)
-
-    # ── 同步调用（带重试） ──────────────────────────────────
-
-    @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=1, max=10),
-        retry=retry_if_exception_type(Exception),
-    )
-    def chat(
-        self,
-        messages: List[Dict[str, str]],
-        temperature: float = 0.1,
-        max_tokens: int = 2048,
-        response_format: Optional[Dict] = None,
-    ) -> str:
-        """
-        同步调用LLM。
-
-        注意：当 response_format={"type": "json_object"} 时，
-        OpenAI API 要求 prompt 中包含 "JSON" 字样。
-        本方法会在 system message 末尾自动追加。
-        """
-        kwargs: Dict[str, Any] = {
-            "model": self.model,
-            "messages": self._ensure_json_keyword(messages, response_format),
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        }
+    def _params(self, messages, temperature, max_tokens, response_format):
+        args = dict(model=self.model, messages=messages, temperature=temperature, max_tokens=max_tokens)
         if response_format:
-            kwargs["response_format"] = response_format
+            args["response_format"] = response_format
+            if response_format.get("type") == "json_object" and not any(
+                "json" in str(m.get("content", "")).lower() for m in messages
+            ):
+                args["messages"] = [{"role": "system", "content": "请以 JSON 对象返回。"}, *messages]
+        return args
 
-        logger.debug("LLM call: model=%s, tokens=%d", self.model, max_tokens)
-        response = self.sync_client.chat.completions.create(**kwargs)
-        content = response.choices[0].message.content or ""
-
-        # 调试日志
-        usage = response.usage
-        if usage:
-            logger.debug(
-                "LLM usage: prompt=%d, completion=%d, total=%d",
-                usage.prompt_tokens, usage.completion_tokens, usage.total_tokens,
-            )
-
-        return content
-
-    # ── 真正的异步调用 ──────────────────────────────────────
-
-    @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=1, max=10),
-        retry=retry_if_exception_type(Exception),
-    )
-    async def achat(
-        self,
-        messages: List[Dict[str, str]],
-        temperature: float = 0.1,
-        max_tokens: int = 2048,
-        response_format: Optional[Dict] = None,
-    ) -> str:
-        """真正的异步LLM调用，适用于 FastAPI 异步路由。"""
-        kwargs: Dict[str, Any] = {
-            "model": self.model,
-            "messages": self._ensure_json_keyword(messages, response_format),
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        }
-        if response_format:
-            kwargs["response_format"] = response_format
-
-        response = await self.async_client.chat.completions.create(**kwargs)
+    def chat(self, messages: list, temperature: float = 0.1, max_tokens: int = 2048,
+             response_format: dict | None = None) -> str:
+        params = self._params(messages, temperature, max_tokens, response_format)
+        response = self.sync_client.chat.completions.create(**params)
+        if response.usage:
+            logger.debug("LLM model=%s total_tokens=%d", self.model, response.usage.total_tokens)
         return response.choices[0].message.content or ""
 
-    # ── 辅助 ────────────────────────────────────────────────
+    async def achat(self, messages: list, temperature: float = 0.1, max_tokens: int = 2048,
+                    response_format: dict | None = None) -> str:
+        params = self._params(messages, temperature, max_tokens, response_format)
+        response = await self.async_client.chat.completions.create(**params)
+        return response.choices[0].message.content or ""
 
-    @staticmethod
-    def _ensure_json_keyword(
-        messages: List[Dict[str, str]],
-        response_format: Optional[Dict],
-    ) -> List[Dict[str, str]]:
-        """
-        当使用 json_object 模式时，确保 prompt 中含有 "JSON" 关键字。
-        这是 OpenAI API 的硬性要求，否则会返回 400 错误。
-        """
-        if response_format and response_format.get("type") == "json_object":
-            for msg in messages:
-                content = msg.get("content", "")
-                if isinstance(content, str) and "json" in content.lower():
-                    return messages
-            # 自动追加 JSON 提示
-            messages = list(messages)
-            if messages and messages[0]["role"] == "system":
-                messages[0] = {
-                    "role": "system",
-                    "content": messages[0]["content"] + "\n\n请以 JSON 格式返回结果。",
-                }
-        return messages
-
-    def chat_json(
-        self,
-        messages: List[Dict[str, str]],
-        temperature: float = 0.1,
-        max_tokens: int = 2048,
-    ) -> Dict[str, Any]:
-        """
-        同步调用并以 JSON 解析返回结果。解析失败返回包含 error 字段的 dict。
-        这是最常用的高层封装。
-        """
+    def chat_json(self, messages: list, temperature: float = 0.1, max_tokens: int = 2048) -> dict:
         try:
-            raw = self.chat(
-                messages=messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                response_format={"type": "json_object"},
-            )
-            return json.loads(raw)
-        except json.JSONDecodeError as e:
-            logger.warning("JSON decode failed: %s", e)
-            return {"error": f"LLM返回非JSON格式：{str(e)}", "raw": raw[:200]}
-        except Exception as e:
-            logger.error("LLM call failed: %s", e)
-            return {"error": f"LLM调用失败：{str(e)}"}
+            return _parse_object(self.chat(messages=messages, temperature=temperature, max_tokens=max_tokens,
+                                           response_format={"type": "json_object"}))
+        except Exception as exc:
+            return _failure(exc)
 
-    async def achat_json(
-        self,
-        messages: List[Dict[str, str]],
-        temperature: float = 0.1,
-        max_tokens: int = 2048,
-    ) -> Dict[str, Any]:
-        """异步版的 chat_json。"""
+    async def achat_json(self, messages: list, temperature: float = 0.1, max_tokens: int = 2048) -> dict:
         try:
-            raw = await self.achat(
-                messages=messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                response_format={"type": "json_object"},
-            )
-            return json.loads(raw)
-        except json.JSONDecodeError as e:
-            logger.warning("JSON decode failed (async): %s", e)
-            return {"error": f"LLM返回非JSON格式：{str(e)}", "raw": raw[:200]}
-        except Exception as e:
-            logger.error("LLM async call failed: %s", e)
-            return {"error": f"LLM调用失败：{str(e)}"}
+            return _parse_object(await self.achat(messages=messages, temperature=temperature, max_tokens=max_tokens,
+                                                  response_format={"type": "json_object"}))
+        except Exception as exc:
+            return _failure(exc)
 
 
-# ── 全局单例（惰性初始化） ──────────────────────────────────
-
-_llm_client_instance: Optional[LLMClient] = None
-
-
+@lru_cache(maxsize=1)
 def get_llm_client() -> LLMClient:
-    global _llm_client_instance
-    if _llm_client_instance is None:
-        _llm_client_instance = LLMClient()
-    return _llm_client_instance
-
-
-# 向后兼容的快捷引用
-llm_client = property(lambda self: get_llm_client())
+    return LLMClient()

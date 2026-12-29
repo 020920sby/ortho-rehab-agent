@@ -8,24 +8,21 @@
 - .jpg / .png — pytesseract OCR（可选，需 brew install tesseract）
 
 流程：
-上传文件 → 提取原始文本 → LLM 解析为结构化医嘱 → 填入康复计划生成表单
+上传文件 → 提取文本 → 解析与校验 → 等待核对
 """
 
 import io
 import os
-import json
 import logging
 from typing import Dict, Any, Optional
+
+from pydantic import ValidationError
+
+from src.domain.orders import ParsedOrder
 
 logger = logging.getLogger(__name__)
 
 # ── 可选依赖 ──────────────────────────────────────
-
-try:
-    from PyPDF2 import PdfReader
-    HAS_PYPDF = True
-except ImportError:
-    HAS_PYPDF = False
 
 try:
     from docx import Document
@@ -63,8 +60,11 @@ def extract_text_from_file(file_bytes: bytes, filename: str) -> str:
         return file_bytes.decode("utf-8", errors="replace")
 
     elif ext == ".pdf":
-        if not HAS_PYPDF:
-            raise ImportError("需要安装 PyPDF2：pip install PyPDF2")
+        try:
+            from pypdf import PdfReader
+        except ModuleNotFoundError:
+            # Support older local installations until dependencies are refreshed.
+            from PyPDF2 import PdfReader
         reader = PdfReader(io.BytesIO(file_bytes))
         pages_text = []
         for page in reader.pages:
@@ -210,7 +210,13 @@ def process_uploaded_order(file_bytes: bytes, filename: str, llm_client=None) ->
             return result
 
         parsed = parse_medical_order(raw_text, llm_client)
-        result["parsed"] = parsed
+        if not isinstance(parsed, dict) or not parsed or "error" in parsed:
+            result["error"] = "未能解析为有效医嘱，未保存。请核对原文后重试。"
+            return result
+        try:
+            result["parsed"] = ParsedOrder.model_validate(parsed).model_dump(exclude_none=True)
+        except ValidationError:
+            result["error"] = "医嘱缺少有效字段或格式不正确，未保存。请核对原文后重试。"
         return result
 
     except ValueError as e:

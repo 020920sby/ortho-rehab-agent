@@ -1,40 +1,27 @@
-{/* 2026-06-01: OCR医嘱上传组件 — Profile页病历医嘱管理入口 */}
+import { OrderReview } from './OrderReview';
 import { useState, useRef } from 'react';
-import { Upload, FileText, Loader2, CheckCircle, AlertCircle } from 'lucide-react';
+import { Upload, FileText, Loader2, AlertCircle } from 'lucide-react';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
-import { uploadOrder } from '../../services/api';
+import { uploadOrder, confirmOrder } from '../../services/api';
+import { usePatient } from '../App';
 import { toast } from 'sonner';
-
-interface ParsedOrder {
-  patient_name?: string;
-  surgery_type?: string;
-  surgery_date?: string;
-  diagnosis?: string;
-  surgical_procedure?: string;
-  medications?: Array<{
-    drug_name: string;
-    dosage: string;
-    frequency: string;
-    duration: string;
-    notes: string;
-  }>;
-  rehabilitation_plan?: string;
-  precautions?: string[];
-  weight_bearing?: string;
-  rom_target?: string;
-  follow_up?: string;
-}
 
 interface UploadResult {
   filename: string;
   raw_text_preview: string;
-  parsed: ParsedOrder;
+  parsed: Record<string, unknown>;
   error: string;
+  record_id?: number | null;
+  confirmation_status?: 'confirmed' | 'unconfirmed' | 'not_stored';
+  requires_confirmation?: boolean;
 }
 
 export function OrderUpload() {
+  const { patientId } = usePatient();
   const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<UploadResult | null>(null);
@@ -62,8 +49,9 @@ export function OrderUpload() {
     if (!file) return;
     setUploading(true);
     try {
-      const data = await uploadOrder(file);
+      const data = await uploadOrder(file, patientId);
       setResult(data);
+      setConfirmed(data.confirmation_status === 'confirmed');
       if (data.error) {
         toast.error(data.error);
       } else if (data.parsed?.surgery_type) {
@@ -81,32 +69,32 @@ export function OrderUpload() {
   const handleReset = () => {
     setFile(null);
     setResult(null);
+    setConfirmed(false);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
 
-  const formatLabel = (key: string): string => {
-    const labels: Record<string, string> = {
-      patient_name: '患者姓名',
-      surgery_type: '手术类型',
-      surgery_date: '手术日期',
-      diagnosis: '术前诊断',
-      surgical_procedure: '手术名称',
-      rehabilitation_plan: '康复指导',
-      weight_bearing: '负重限制',
-      rom_target: '活动度目标',
-      follow_up: '随访安排',
-    };
-    return labels[key] || key;
+  const handleConfirm = async () => {
+    if (!result?.record_id) return;
+    setConfirming(true);
+    try {
+      await confirmOrder(patientId, result.record_id, 'patient_portal');
+      setConfirmed(true);
+      toast.success('解析结果已核对，请查看最新计划状态');
+    } catch {
+      toast.error('确认失败，请稍后重试');
+    } finally {
+      setConfirming(false);
+    }
   };
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <button className="w-full flex items-center gap-4 px-5 py-4 hover:bg-gray-50 transition-colors min-h-[60px]">
+        <button disabled={!!document.querySelector('meta[name="offline-demo"]')} className="w-full flex items-center gap-4 px-5 py-4 hover:bg-gray-50 transition-colors min-h-[60px]">
           <div className="flex-shrink-0 w-10 h-10 bg-blue-50 rounded-full flex items-center justify-center">
-            <Upload className="w-5 h-5 text-[#2A79E6]" />
+            <Upload className="w-5 h-5 text-[color:var(--green)]" />
           </div>
           <div className="flex-1 text-left">
             <div className="font-medium text-sm mb-1">上传医嘱</div>
@@ -118,7 +106,7 @@ export function OrderUpload() {
       <DialogContent className="max-w-md max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <FileText className="w-5 h-5 text-[#2A79E6]" />
+            <FileText className="w-5 h-5 text-[color:var(--green)]" />
             上传医嘱文档
           </DialogTitle>
         </DialogHeader>
@@ -126,7 +114,7 @@ export function OrderUpload() {
         <div className="space-y-4 pt-2">
           {/* 文件选择区 */}
           <div
-            className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center cursor-pointer hover:border-[#2A79E6] transition-colors"
+            className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center cursor-pointer hover:border-[var(--green)] transition-colors"
             onClick={() => fileInputRef.current?.click()}
           >
             <input
@@ -138,7 +126,7 @@ export function OrderUpload() {
             />
             {file ? (
               <div className="space-y-2">
-                <FileText className="w-10 h-10 text-[#2A79E6] mx-auto" />
+                <FileText className="w-10 h-10 text-[color:var(--green)] mx-auto" />
                 <p className="text-sm font-medium text-gray-700">{file.name}</p>
                 <p className="text-xs text-gray-500">{(file.size / 1024).toFixed(0)} KB</p>
               </div>
@@ -156,7 +144,7 @@ export function OrderUpload() {
             <Button
               onClick={handleUpload}
               disabled={!file || uploading}
-              className="flex-1 bg-[#2A79E6] hover:bg-[#2267c7]"
+              className="flex-1 bg-[var(--green)] hover:bg-[var(--deep)]"
             >
               {uploading ? (
                 <><Loader2 className="w-4 h-4 animate-spin mr-2" />解析中...</>
@@ -173,64 +161,8 @@ export function OrderUpload() {
 
           {/* 解析结果 */}
           {result && !result.error && (
-            <div className="bg-green-50 rounded-xl p-4 space-y-3">
-              <div className="flex items-center gap-2 text-green-700">
-                <CheckCircle className="w-4 h-4" />
-                <span className="text-sm font-medium">解析成功</span>
-              </div>
-
-              {/* 基本信息 */}
-              <div className="grid grid-cols-2 gap-2 text-sm">
-                {Object.entries(result.parsed || {}).filter(([k, v]) =>
-                  ['patient_name', 'surgery_type', 'surgery_date', 'diagnosis'].includes(k) && v
-                ).map(([k, v]) => (
-                  <div key={k} className="bg-white rounded-lg p-2">
-                    <div className="text-xs text-gray-500">{formatLabel(k)}</div>
-                    <div className="font-medium text-gray-800">{String(v)}</div>
-                  </div>
-                ))}
-              </div>
-
-              {/* 用药列表 */}
-              {result.parsed?.medications && result.parsed.medications.length > 0 && (
-                <div>
-                  <div className="text-xs font-medium text-gray-600 mb-2">用药信息</div>
-                  <div className="space-y-1">
-                    {result.parsed.medications.map((med, i) => (
-                      <div key={i} className="bg-white rounded-lg p-2 text-sm">
-                        <span className="font-medium">{med.drug_name}</span>
-                        {med.dosage && <span className="text-gray-500"> · {med.dosage}</span>}
-                        {med.frequency && <span className="text-gray-500"> · {med.frequency}</span>}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 康复指导 */}
-              {result.parsed?.precautions && result.parsed.precautions.length > 0 && (
-                <div>
-                  <div className="text-xs font-medium text-gray-600 mb-2">注意事项</div>
-                  <div className="space-y-1">
-                    {result.parsed.precautions.map((p, i) => (
-                      <div key={i} className="bg-white rounded-lg p-2 text-sm text-gray-700">
-                        ⚠ {p}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 文本预览 */}
-              {result.raw_text_preview && (
-                <details className="text-xs">
-                  <summary className="text-gray-500 cursor-pointer">查看原文预览</summary>
-                  <pre className="mt-2 bg-white rounded-lg p-3 whitespace-pre-wrap text-gray-600 max-h-32 overflow-y-auto">
-                    {result.raw_text_preview}
-                  </pre>
-                </details>
-              )}
-            </div>
+            <OrderReview parsed={result.parsed} preview={result.raw_text_preview}
+              confirmed={confirmed} busy={confirming} onConfirm={result.record_id ? handleConfirm : undefined}/>
           )}
 
           {/* 错误提示 */}
@@ -245,7 +177,7 @@ export function OrderUpload() {
           <div className="bg-gray-50 rounded-lg p-3 text-xs text-gray-500 space-y-1">
             <p>📋 <strong>支持格式：</strong>PDF、Word(.docx)、文本(.txt/.md)、图片(.jpg/.png)</p>
             <p>🔍 系统将自动识别手术类型、日期、用药方案和康复指导</p>
-            <p>💡 上传出院小结或手术记录可获得最佳解析效果</p>
+            <p>文档文字可能发送到配置的模型服务，请只上传模拟资料。</p>
           </div>
         </div>
       </DialogContent>

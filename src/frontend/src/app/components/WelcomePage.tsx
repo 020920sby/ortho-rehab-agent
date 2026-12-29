@@ -1,82 +1,59 @@
 {/* 2026-06-01: 欢迎引导页 — 新用户首次打开的空状态 */}
-import { useState } from 'react';
-import { Activity, Upload, Users, UserPlus, ChevronRight, FileText, Loader2, Stethoscope } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { ShieldCheck, LockKeyhole, ArrowRight, FileUp, Upload, Users, UserPlus, ChevronRight, FileText, Loader2, Stethoscope } from 'lucide-react';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Input } from './ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { toast } from 'sonner';
-import { usePatient } from '../App';
-import { uploadOrder, listPatients, PatientListItem } from '../../services/api';
-import { OrderUpload } from './OrderUpload';
+import { Brand } from './Brand';
+import { uploadOrder, listPatients, updatePatient, PatientListItem } from '../../services/api';
+
 
 interface WelcomePageProps {
   onPatientSelected: (patientId: string, patientName: string) => void;
 }
 
 export function WelcomePage({ onPatientSelected }: WelcomePageProps) {
-  const { patientId, setPatientId, refreshPatient } = usePatient();
+  const offline = !!document.querySelector('meta[name="offline-demo"]');
   const [showPatientSelector, setShowPatientSelector] = useState(false);
   const [showQuickCreate, setShowQuickCreate] = useState(false);
   const [showOrderUpload, setShowOrderUpload] = useState(false);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-blue-50 to-white flex flex-col">
-      {/* Hero 区域 */}
-      <div className="flex-1 flex flex-col items-center justify-center px-6 pt-12 pb-8">
-        <div className="w-20 h-20 bg-gradient-to-br from-[#2A79E6] to-[#4A90FF] rounded-2xl flex items-center justify-center mb-6 shadow-lg shadow-blue-200">
-          <Activity className="w-10 h-10 text-white" />
-        </div>
-        <h1 className="text-2xl font-bold text-gray-900 mb-2">骨科康复助手</h1>
-        <p className="text-sm text-gray-500 text-center mb-8">
-          AI 驱动的个性化术后康复管理
-        </p>
-
-        {/* 主操作按钮 */}
-        <div className="w-full max-w-sm space-y-3">
-          <Button
-            onClick={() => setShowOrderUpload(true)}
-            className="w-full h-14 text-base bg-[#2A79E6] hover:bg-[#2267c7] shadow-lg shadow-blue-200 rounded-xl"
-          >
-            <Upload className="w-5 h-5 mr-2" />
-            上传病历创建档案
-          </Button>
-          <p className="text-xs text-gray-400 text-center">上传出院小结或手术记录，AI 自动解析并创建康复档案</p>
-
-          <div className="relative my-4">
-            <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-gray-200"></div></div>
-            <div className="relative flex justify-center text-xs"><span className="bg-gradient-to-b from-blue-50 to-white px-2 text-gray-400">或</span></div>
+    <main className="welcome">
+      <header className="welcome-header">
+        <Brand />
+        <span><ShieldCheck size={17}/>{offline ? '离线演示' : '演示环境'}</span>
+      </header>
+      <div className="welcome-body">
+        <section className="cover">
+          <div className="cover-copy">
+            <h1>一步一步，<br />回到日常。</h1>
+            <p>记录变化，跟进每一天的康复计划。</p>
           </div>
-
-          <Button
-            onClick={() => setShowPatientSelector(true)}
-            variant="outline"
-            className="w-full h-14 text-base border-2 border-gray-300 hover:border-[#2A79E6] hover:text-[#2A79E6] rounded-xl"
-          >
-            <Users className="w-5 h-5 mr-2" />
-            选择已有患者
-          </Button>
-
-          <Button
-            onClick={() => setShowQuickCreate(true)}
-            variant="ghost"
-            className="w-full h-12 text-sm text-gray-500 hover:text-[#2A79E6]"
-          >
-            <UserPlus className="w-4 h-4 mr-2" />
-            快速创建新患者
-          </Button>
-        </div>
+        </section>
+        <section className="start-panel">
+          <h2>打开康复档案</h2>
+          <p>选择已有档案，或为首次使用创建一份。</p>
+          <button className="primary action" onClick={() => setShowPatientSelector(true)}>
+            <Users size={21}/> 选择已有档案 <ArrowRight size={20}/>
+          </button>
+          <div className="separator">新建档案</div>
+          <button className="action choice" onClick={() => setShowQuickCreate(true)}>
+            <span className="choice-icon"><UserPlus size={22}/></span>
+            <span>手动创建<small>填写档案编号和手术信息</small></span>
+            <ChevronRight size={18}/>
+          </button>
+          <button className="action choice" disabled={offline} onClick={() => setShowOrderUpload(true)}>
+            <span className="choice-icon ochre"><FileUp size={22}/></span>
+            <span>从病历导入<small>{offline ? '离线演示未连接解析服务' : '解析出院小结，核对后建档'}</small></span>
+            <ChevronRight size={18}/>
+          </button>
+          <p className="privacy-note"><LockKeyhole size={15}/>{offline ? '使用临时档案与模拟回复，关闭服务后记录将清除。' : '请用模拟资料。导入和 AI 功能可能向模型服务发送内容。'}</p>
+        </section>
       </div>
-
-      {/* 底部免责 */}
-      <div className="px-6 pb-8">
-        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3 max-w-sm mx-auto">
-          <p className="text-xs text-gray-600 leading-relaxed text-center">
-            本应用为AI辅助工具，不能替代专业医疗判断，如遇紧急情况，请立即拨打120就医
-          </p>
-        </div>
-      </div>
-
+      <footer>本应用用于技术演示，不能替代专业医疗判断。紧急情况请立即就医或拨打 120。</footer>
       {/* ── 弹窗 1: 患者选择器 ────────────────────── */}
       <PatientSelectorDialog
         open={showPatientSelector}
@@ -106,7 +83,7 @@ export function WelcomePage({ onPatientSelected }: WelcomePageProps) {
           setShowOrderUpload(false);
         }}
       />
-    </div>
+    </main>
   );
 }
 
@@ -124,84 +101,51 @@ function PatientSelectorDialog({
   const [patients, setPatients] = useState<PatientListItem[]>([]);
   const [loading, setLoading] = useState(false);
 
-  const loadPatients = async () => {
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setPatients([]);
     setLoading(true);
-    try {
-      const list = await listPatients();
-      setPatients(list);
-    } catch {
-      toast.error('加载患者列表失败');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // 每次打开弹窗时刷新列表
-  const handleOpen = (v: boolean) => {
-    onOpenChange(v);
-    if (v) loadPatients();
-  };
-
-  const presetPatients = [
-    { id: '001', label: '预设患者 001', description: '测试用' },
-    { id: '002', label: '预设患者 002', description: '测试用' },
-    { id: '003', label: '预设患者 003', description: '测试用' },
-  ];
+    setLoadError(false);
+    listPatients()
+      .then(list => { if (active) setPatients(list); })
+      .catch(() => { if (active) setLoadError(true); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [open]);
 
   const surgeryLabels: Record<string, string> = {
     TKA: '膝关节置换', THA: '髋关节置换', ACL: '前交叉韧带重建',
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md max-h-[70vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-[#2A79E6]" />选择患者
+            <Users className="w-5 h-5 text-[color:var(--green)]" />选择已有档案
           </DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4 pt-2">
-          {/* 预设快捷选项 */}
-          <div>
-            <p className="text-xs font-medium text-gray-500 mb-2">快捷测试</p>
-            <div className="space-y-2">
-              {presetPatients.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => onSelect(p.id, p.label)}
-                  className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:border-[#2A79E6] hover:bg-blue-50 transition-colors"
-                >
-                  <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center">
-                    <Users className="w-5 h-5 text-gray-500" />
-                  </div>
-                  <div className="flex-1 text-left">
-                    <div className="font-medium text-sm">{p.label}</div>
-                    <div className="text-xs text-gray-400">{p.description}</div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-gray-300" />
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* 数据库已有患者 */}
           <div>
             <p className="text-xs font-medium text-gray-500 mb-2">
               已有档案 {loading && <Loader2 className="w-3 h-3 inline animate-spin" />}
             </p>
             {patients.length === 0 && !loading ? (
-              <p className="text-sm text-gray-400 text-center py-4">暂无患者档案，请先上传病历创建</p>
+              <p className="text-sm text-gray-400 text-center py-4">{loadError ? '档案加载失败，请检查后端服务并重新打开。' : '暂无档案，请返回手动创建或导入病历。'}</p>
             ) : (
               <div className="space-y-2">
                 {patients.map((p) => (
                   <button
                     key={p.patient_id}
                     onClick={() => onSelect(p.patient_id, p.name || p.patient_id)}
-                    className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:border-[#2A79E6] hover:bg-blue-50 transition-colors"
+                    className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:border-[var(--green)] hover:bg-blue-50 transition-colors"
                   >
                     <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">
-                      <Stethoscope className="w-5 h-5 text-[#2A79E6]" />
+                      <Stethoscope className="w-5 h-5 text-[color:var(--green)]" />
                     </div>
                     <div className="flex-1 text-left">
                       <div className="font-medium text-sm">
@@ -226,7 +170,7 @@ function PatientSelectorDialog({
 
 
 // ═══════════════════════════════════════════════════════════
-// 子组件：快速创建患者
+// 子组件：手动创建档案
 // ═══════════════════════════════════════════════════════════
 
 function QuickCreateDialog({
@@ -242,9 +186,16 @@ function QuickCreateDialog({
 
   const handleCreate = async () => {
     if (!patientId.trim()) { toast.error('请输入患者ID'); return; }
+    if (!/^[\p{L}\p{N}_-]{1,50}$/u.test(patientId.trim()) || patientId.trim() === 'default') {
+      toast.error('编号请使用 1 至 50 位文字、数字、下划线或短横线，避开 default');
+      return;
+    }
     setCreating(true);
     try {
-      const { updatePatient } = await import('../../services/api');
+      if ((await listPatients()).some(item => item.patient_id === patientId.trim())) {
+        toast.error('该编号已存在，请选择已有档案');
+        return;
+      }
       await updatePatient(patientId.trim(), {
         surgery_type: surgeryType || undefined,
         surgery_date: surgeryDate || undefined,
@@ -260,15 +211,15 @@ function QuickCreateDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <UserPlus className="w-5 h-5 text-[#2A79E6]" />快速创建患者
+            <UserPlus className="w-5 h-5 text-[color:var(--green)]" />手动创建档案
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4 pt-2">
           <div>
-            <label className="text-sm font-medium mb-1 block">患者 ID *</label>
+            <label className="text-sm font-medium mb-1 block">档案编号 *</label>
             <Input
               value={patientId}
               onChange={(e) => setPatientId(e.target.value)}
@@ -301,7 +252,7 @@ function QuickCreateDialog({
           <Button
             onClick={handleCreate}
             disabled={!patientId.trim() || creating}
-            className="w-full bg-[#2A79E6] hover:bg-[#2267c7] h-12"
+            className="w-full bg-[var(--green)] hover:bg-[var(--deep)] h-12"
           >
             {creating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
             创建并进入
@@ -349,7 +300,6 @@ function OrderUploadDialog({
     setUploading(true);
     setError('');
     try {
-      const { uploadOrder } = await import('../../services/api');
       const result = await uploadOrder(file);
       if (result.error) {
         setError(result.error);
@@ -367,9 +317,7 @@ function OrderUploadDialog({
     if (!parsed) return;
     setConfirming(true);
     try {
-      const patientId = (parsed.patient_name as string)?.replace(/\s/g, '_') ||
-                        `P${Date.now().toString(36).toUpperCase()}`;
-      const { updatePatient } = await import('../../services/api');
+      const patientId = `P${Date.now().toString(36).toUpperCase()}`;
       await updatePatient(patientId, {
         name: parsed.patient_name || '',
         surgery_type: parsed.surgery_type || '',
@@ -399,7 +347,7 @@ function OrderUploadDialog({
       <DialogContent className="max-w-md max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <FileText className="w-5 h-5 text-[#2A79E6]" />上传病历创建档案
+            <FileText className="w-5 h-5 text-[color:var(--green)]" />上传病历创建档案
           </DialogTitle>
         </DialogHeader>
 
@@ -408,7 +356,7 @@ function OrderUploadDialog({
           {!parsed && (
             <>
               <div
-                className="border-2 border-dashed border-gray-300 rounded-xl p-8 text-center cursor-pointer hover:border-[#2A79E6] transition-colors"
+                className="border-2 border-dashed border-gray-300 rounded-xl p-8 text-center cursor-pointer hover:border-[var(--green)] transition-colors"
                 onClick={() => document.getElementById('welcome-ocr-input')?.click()}
               >
                 <input
@@ -420,7 +368,7 @@ function OrderUploadDialog({
                 />
                 {file ? (
                   <div className="space-y-2">
-                    <FileText className="w-10 h-10 text-[#2A79E6] mx-auto" />
+                    <FileText className="w-10 h-10 text-[color:var(--green)] mx-auto" />
                     <p className="text-sm font-medium">{file.name}</p>
                     <p className="text-xs text-gray-400">{(file.size / 1024).toFixed(0)} KB</p>
                   </div>
@@ -436,7 +384,7 @@ function OrderUploadDialog({
               <Button
                 onClick={handleUpload}
                 disabled={!file || uploading}
-                className="w-full bg-[#2A79E6] hover:bg-[#2267c7] h-12"
+                className="w-full bg-[var(--green)] hover:bg-[var(--deep)] h-12"
               >
                 {uploading ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />AI 解析中...</> : '开始解析'}
               </Button>
@@ -451,27 +399,27 @@ function OrderUploadDialog({
           {parsed && (
             <div className="space-y-4">
               <div className="bg-green-50 rounded-xl p-4 space-y-3">
-                <p className="text-sm font-medium text-green-700">✅ AI 解析完成，请确认以下信息：</p>
+                <p className="text-sm font-medium text-green-700">请核对建档信息</p>
                 <div className="grid grid-cols-2 gap-2 text-sm">
-                  {parsed.patient_name && (
+                  {Boolean(parsed.patient_name) && (
                     <div className="bg-white rounded-lg p-3">
                       <div className="text-xs text-gray-400">患者姓名</div>
                       <div className="font-medium">{String(parsed.patient_name)}</div>
                     </div>
                   )}
-                  {parsed.surgery_type && (
+                  {Boolean(parsed.surgery_type) && (
                     <div className="bg-white rounded-lg p-3">
                       <div className="text-xs text-gray-400">手术类型</div>
                       <div className="font-medium">{surgeryLabels[String(parsed.surgery_type)] || String(parsed.surgery_type)}</div>
                     </div>
                   )}
-                  {parsed.surgery_date && (
+                  {Boolean(parsed.surgery_date) && (
                     <div className="bg-white rounded-lg p-3">
                       <div className="text-xs text-gray-400">手术日期</div>
                       <div className="font-medium">{String(parsed.surgery_date)}</div>
                     </div>
                   )}
-                  {parsed.diagnosis && (
+                  {Boolean(parsed.diagnosis) && (
                     <div className="bg-white rounded-lg p-3 col-span-2">
                       <div className="text-xs text-gray-400">诊断</div>
                       <div className="font-medium text-sm">{String(parsed.diagnosis)}</div>
@@ -483,7 +431,7 @@ function OrderUploadDialog({
               <Button
                 onClick={handleConfirmAndCreate}
                 disabled={confirming}
-                className="w-full bg-[#48C774] hover:bg-[#3ab564] h-12 text-base"
+                className="w-full bg-[#207454] hover:bg-[#185943] h-12 text-base"
               >
                 {confirming ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
                 确认并创建康复档案
@@ -496,8 +444,8 @@ function OrderUploadDialog({
           )}
 
           <div className="bg-gray-50 rounded-lg p-3 text-xs text-gray-500 space-y-1">
-            <p>📋 上传出院小结或手术记录可获得最佳效果</p>
-            <p>🔒 病历数据仅存储在本地</p>
+            <p>此处仅导入姓名、手术类型和日期。医嘱请到档案中单独上传核对。</p>
+            <p>文档文字可能发送到配置的模型服务，请只上传模拟资料。</p>
           </div>
         </div>
       </DialogContent>

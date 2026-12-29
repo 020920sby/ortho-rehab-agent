@@ -1,4 +1,4 @@
-{/* 2026-06-01: 复诊计划管理 — 完整列表 + 添加/编辑 + AI 生成 */}
+{/* 2026-06-01: 复诊计划管理 — 完整列表 + 添加/编辑 + 模板生成 */}
 import { useState, useEffect, useCallback } from 'react';
 import { Calendar, MapPin, Building2, User as UserIcon, ClipboardList, AlertTriangle, Briefcase, Bell, BellOff, Plus, Trash2, Edit3, Sparkles, Loader2, ChevronLeft, Check, X } from 'lucide-react';
 import { Button } from './ui/button';
@@ -70,8 +70,10 @@ export function FollowupPlanPage({ onBack }: FollowupPlanProps) {
     }
   };
 
-  const isPast = (dateStr: string) => new Date(dateStr) < new Date(new Date().toDateString());
-  const isToday = (dateStr: string) => dateStr === new Date().toISOString().slice(0, 10);
+  const day = new Date();
+  const today = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+  const isPast = (dateStr: string) => dateStr < today;
+  const isToday = (dateStr: string) => dateStr === today;
 
   const upcoming = followups.filter(f => !f.completed && !isPast(f.followup_date));
   const past = followups.filter(f => f.completed || isPast(f.followup_date));
@@ -79,7 +81,7 @@ export function FollowupPlanPage({ onBack }: FollowupPlanProps) {
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-[#2A79E6] animate-spin" />
+        <Loader2 className="w-8 h-8 text-[color:var(--green)] animate-spin" />
       </div>
     );
   }
@@ -89,7 +91,7 @@ export function FollowupPlanPage({ onBack }: FollowupPlanProps) {
       {/* Header */}
       <div className="bg-white px-4 py-4 flex items-center justify-between shadow-sm sticky top-0 z-10">
         <div className="flex items-center gap-3">
-          <button onClick={onBack} className="min-h-[44px] min-w-[44px] flex items-center justify-center">
+          <button aria-label="返回上一页" onClick={onBack} className="min-h-[44px] min-w-[44px] flex items-center justify-center">
             <ChevronLeft className="w-6 h-6 text-gray-600" />
           </button>
           <div>
@@ -101,10 +103,10 @@ export function FollowupPlanPage({ onBack }: FollowupPlanProps) {
           <Button variant="outline" size="sm" onClick={handleGenerate} disabled={generating}
             className="min-h-[44px] text-xs">
             {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            <span className="ml-1">AI 生成</span>
+            <span className="ml-1">模板生成</span>
           </Button>
           <Button size="sm" onClick={() => { setEditingFollowup(null); setShowEditor(true); }}
-            className="min-h-[44px] bg-[#2A79E6] hover:bg-[#2267c7]">
+            className="min-h-[44px] bg-[var(--green)] hover:bg-[var(--deep)]">
             <Plus className="w-4 h-4 mr-1" />添加
           </Button>
         </div>
@@ -116,12 +118,12 @@ export function FollowupPlanPage({ onBack }: FollowupPlanProps) {
           <div className="bg-white rounded-2xl p-8 text-center shadow-sm">
             <Calendar className="w-12 h-12 text-gray-300 mx-auto mb-4" />
             <p className="text-gray-500 mb-2">暂无复诊计划</p>
-            <p className="text-sm text-gray-400 mb-4">点击「AI 生成」自动创建标准复诊方案，或手动添加</p>
+            <p className="text-sm text-gray-400 mb-4">点击「模板生成」自动创建示例复诊日程，或手动添加</p>
             <div className="flex gap-2 justify-center">
               <Button onClick={handleGenerate} disabled={generating}
-                className="bg-[#2A79E6] hover:bg-[#2267c7]">
+                className="bg-[var(--green)] hover:bg-[var(--deep)]">
                 {generating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Sparkles className="w-4 h-4 mr-2" />}
-                AI 生成复诊计划
+                模板生成复诊计划
               </Button>
             </div>
           </div>
@@ -131,7 +133,7 @@ export function FollowupPlanPage({ onBack }: FollowupPlanProps) {
         {upcoming.length > 0 && (
           <div>
             <h3 className="text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
-              <Bell className="w-4 h-4 text-[#2A79E6]" />即将到来的复诊
+              <Bell className="w-4 h-4 text-[color:var(--green)]" />即将到来的复诊
             </h3>
             <div className="space-y-3">
               {upcoming.map((item) => (
@@ -204,16 +206,16 @@ function FollowupCard({
 
   return (
     <div className={`bg-white rounded-2xl p-4 shadow-sm border-2 transition-colors ${
-      isToday ? 'border-[#2A79E6] bg-blue-50/30' :
+      isToday ? 'border-[var(--green)] bg-blue-50/30' :
       completed ? 'border-green-200' :
       isPast ? 'border-gray-200' : 'border-gray-100'
     }`}>
       <div className="flex items-start gap-3">
         {/* Date badge */}
         <div className={`flex-shrink-0 w-14 h-14 rounded-xl flex flex-col items-center justify-center ${
-          isToday ? 'bg-[#2A79E6] text-white' :
-          completed ? 'bg-[#48C774] text-white' :
-          isPast ? 'bg-gray-200 text-gray-500' : 'bg-blue-50 text-[#2A79E6]'
+          isToday ? 'bg-[var(--green)] text-white' :
+          completed ? 'bg-[#207454] text-white' :
+          isPast ? 'bg-gray-200 text-gray-500' : 'bg-blue-50 text-[color:var(--green)]'
         }`}>
           <span className="text-xs">{dateObj.getMonth() + 1}月</span>
           <span className="text-lg font-bold leading-tight">{dateObj.getDate()}</span>
@@ -225,8 +227,8 @@ function FollowupCard({
             <span className={`font-semibold text-sm ${completed ? 'text-gray-400 line-through' : ''}`}>
               {item.content || '复诊'}
             </span>
-            {isToday && <span className="text-xs bg-[#2A79E6] text-white px-1.5 py-0.5 rounded-full">今天</span>}
-            {completed && <Check className="w-4 h-4 text-[#48C774]" />}
+            {isToday && <span className="text-xs bg-[var(--green)] text-white px-1.5 py-0.5 rounded-full">今天</span>}
+            {completed && <Check className="w-4 h-4 text-[#207454]" />}
           </div>
           <p className="text-xs text-gray-500">{weekDay} · {monthDay}</p>
           <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-xs text-gray-500">
@@ -258,7 +260,7 @@ function FollowupCard({
             </div>
           )}
           <div className="text-xs text-gray-400 mt-1">
-            {item.source === 'ai_generated' ? '🤖 AI 生成' : item.source === 'ocr' ? '📋 病历提取' : '✏️ 手动添加'}
+            {['template', 'ai_generated'].includes(item.source) ? '模板生成' : item.source === 'ocr' ? '📋 病历提取' : '✏️ 手动添加'}
           </div>
         </div>
 
@@ -367,7 +369,7 @@ function FollowupEditorDialog({
       <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Calendar className="w-5 h-5 text-[#2A79E6]" />
+            <Calendar className="w-5 h-5 text-[color:var(--green)]" />
             {isEdit ? '编辑复诊计划' : '添加复诊计划'}
           </DialogTitle>
         </DialogHeader>
@@ -421,11 +423,11 @@ function FollowupEditorDialog({
           <div className="bg-gray-50 rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                {reminderEnabled ? <Bell className="w-4 h-4 text-[#2A79E6]" /> : <BellOff className="w-4 h-4 text-gray-400" />}
+                {reminderEnabled ? <Bell className="w-4 h-4 text-[color:var(--green)]" /> : <BellOff className="w-4 h-4 text-gray-400" />}
                 <span className="text-sm font-medium">复诊提醒</span>
               </div>
               <button onClick={() => setReminderEnabled(!reminderEnabled)}
-                className={`w-12 h-6 rounded-full transition-colors ${reminderEnabled ? 'bg-[#2A79E6]' : 'bg-gray-300'}`}>
+                className={`w-12 h-6 rounded-full transition-colors ${reminderEnabled ? 'bg-[var(--green)]' : 'bg-gray-300'}`}>
                 <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform ${
                   reminderEnabled ? 'translate-x-6' : 'translate-x-0.5'
                 }`} />
@@ -446,7 +448,7 @@ function FollowupEditorDialog({
           </div>
 
           <Button onClick={handleSave} disabled={saving}
-            className="w-full bg-[#2A79E6] hover:bg-[#2267c7] h-12">
+            className="w-full bg-[var(--green)] hover:bg-[var(--deep)] h-12">
             {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
             {isEdit ? '保存修改' : '添加复诊计划'}
           </Button>
